@@ -1477,7 +1477,13 @@ with p_con:
                 st.success("✅ Sistema limpio y contador reiniciado al #1. Ya puedes fijar los saldos iniciales reales y empezar el curso.")
                 st.rerun()
 
+        st.divider()
+        st.subheader("🕰️ Visor Histórico de Ejercicios Anteriores (Solo Lectura)")
+        st.caption("Sube el archivo 'datos_hermandad.json' o el '.ZIP' de copia de seguridad para consultarlo sin alterar la contabilidad actual.")
+        arch_hist = st.file_uploader("Seleccionar respaldo (.json o .zip)", type=["json", "zip"], key="visor_hist_up")
+
         if arch_hist is not None:
+
             try:
                 if arch_hist.name.endswith(".zip"):
                     with zipfile.ZipFile(arch_hist, "r") as zf:
