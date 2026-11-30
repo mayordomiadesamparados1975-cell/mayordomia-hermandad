@@ -674,7 +674,7 @@ def generar_informe_arzobispado(df_global, dict_pres):
 
 def dibujar_tabla_movimientos(df_f):
     total_regs = len(df_f)
-    por_pagina = 25
+    por_pagina = 10
     total_paginas = max(1, (total_regs + por_pagina - 1) // por_pagina)
     
     if total_paginas > 1:
