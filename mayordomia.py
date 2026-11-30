@@ -894,8 +894,20 @@ with p_reg:
         forma_pago = st.selectbox("Forma o Canal de Pago:", ["Efectivo", "Tarjeta / TPV Físico"] if cuenta == "Caja" else ["Tarjeta / TPV", "Transferencia Bancaria", "Domiciliación Bancaria", "Cargo / Comisión Bancaria"])
         partida = st.selectbox("Concepto General o Partida:", obtener_partidas(tipo))
     with c_r2:
-        provs_existentes = sorted([p for p in df_global['Proveedor'].dropna().unique() if str(p).strip() != ""]) if not df_global.empty else []
-        proveedor_nuevo = st.selectbox("Proveedor / Hermano (elige o escribe nuevo):", options=provs_existentes, index=None, placeholder="Ej: Cerería Bellido o Juan Pérez...", accept_new_options=True) or ""
+        if not df_global.empty:
+            s_provs = df_global['Proveedor'].dropna().str.strip()
+            s_provs = s_provs[s_provs != ""]
+            conteo_p = s_provs.value_counts()
+            provs_frecuentes = sorted(conteo_p[conteo_p >= 3].index.tolist())
+            todos_provs = sorted(conteo_p.index.tolist())
+        else:
+            provs_frecuentes, todos_provs = [], []
+
+        prov_raw = st.selectbox("Proveedor / Hermano (frecuentes o escribe nombre):", options=provs_frecuentes, index=None, placeholder="Ej: Cerería Bellido o Juan Pérez...", accept_new_options=True) or ""
+        coincidencia = next((p for p in todos_provs if prov_raw.strip() and p.lower().startswith(prov_raw.strip().lower())), None)
+        proveedor_nuevo = coincidencia if coincidencia else prov_raw.strip()
+        if coincidencia and coincidencia.lower() != prov_raw.strip().lower():
+            st.caption(f"✨ Completado con historial: **{coincidencia}**")
         concepto = st.text_input("Detalle específico:", placeholder="Ej: Compra de cirios para Altar de Cultos")
         c_sub1, c_sub2 = st.columns(2)
         with c_sub1:
