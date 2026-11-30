@@ -891,15 +891,18 @@ with p_reg:
     with c_r1:
         tipo = st.radio("Tipo de Apunte:", ["Ingreso", "Gasto"], horizontal=True)
         cuenta = st.radio("Destino / Origen del dinero:", ["Caja", "Banco"], horizontal=True)
+        forma_pago = st.selectbox("Forma o Canal de Pago:", ["Efectivo", "Tarjeta / TPV Físico"] if cuenta == "Caja" else ["Domiciliación Bancaria", "Transferencia Bancaria", "Cargo / Comisión Bancaria"])
         partida = st.selectbox("Concepto General o Partida:", obtener_partidas(tipo))
     with c_r2:
-        forma_pago = st.selectbox("Forma o Canal de Pago:", ["Efectivo", "Tarjeta / TPV Físico"] if cuenta == "Caja" else ["Domiciliación Bancaria", "Transferencia Bancaria", "Cargo / Comisión Bancaria"])
         provs_existentes = sorted([p for p in df_global['Proveedor'].dropna().unique() if str(p).strip() != ""]) if not df_global.empty else []
-        proveedor_nuevo = st.selectbox("Proveedor / Hermano (elige de la lista o escribe uno nuevo):", options=provs_existentes, index=None, placeholder="Ej: Cerería Bellido o Juan Pérez...", accept_new_options=True) or ""
-        num_factura = st.text_input("Nº de Ticket / Factura (Opcional):", placeholder="Ej: FAC-2026/089")
+        proveedor_nuevo = st.selectbox("Proveedor / Hermano (elige o escribe nuevo):", options=provs_existentes, index=None, placeholder="Ej: Cerería Bellido o Juan Pérez...", accept_new_options=True) or ""
         concepto = st.text_input("Detalle específico:", placeholder="Ej: Compra de cirios para Altar de Cultos")
-        importe = st.number_input("Importe del apunte (€):", min_value=0.01, step=5.0, format="%.2f")
-        es_pendiente = st.checkbox("⏳ Marcar como OPERACIÓN PENDIENTE (No altera el saldo de caja/banco todavía)", value=False)
+        c_sub1, c_sub2 = st.columns(2)
+        with c_sub1:
+            num_factura = st.text_input("Nº Ticket / Factura:", placeholder="Ej: FAC-2026/089")
+        with c_sub2:
+            importe = st.number_input("Importe (€):", min_value=0.01, step=5.0, format="%.2f")
+        es_pendiente = st.checkbox("⏳ Marcar como OPERACIÓN PENDIENTE (No altera el saldo todavía)", value=False)
 
     up_file = st.file_uploader("📷 Adjuntar foto del Ticket o Recibo (Opcional):", type=["png", "jpg", "jpeg", "pdf"])
 
