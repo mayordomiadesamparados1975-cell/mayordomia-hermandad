@@ -888,11 +888,10 @@ with p_reg:
         tipo = st.radio("Tipo de Apunte:", ["Ingreso", "Gasto"], horizontal=True)
         cuenta = st.radio("Destino / Origen del dinero:", ["Caja", "Banco"], horizontal=True)
         partida = st.selectbox("Concepto General o Partida:", obtener_partidas(tipo))
-        provs_existentes = sorted([p for p in df_global['Proveedor'].dropna().unique() if str(p).strip() != ""]) if not df_global.empty else []
-        prov_sel = st.selectbox("Seleccionar Proveedor / Hermano frecuente (o escribir nuevo abajo):", ["(Escribir nuevo)"] + provs_existentes)
     with c_r2:
         forma_pago = st.selectbox("Forma o Canal de Pago:", ["Efectivo", "Tarjeta / TPV Físico"] if cuenta == "Caja" else ["Domiciliación Bancaria", "Transferencia Bancaria", "Cargo / Comisión Bancaria"])
-        proveedor_nuevo = st.text_input("Nombre del Proveedor / Hermano:", value="" if prov_sel == "(Escribir nuevo)" else prov_sel, placeholder="Ej: Cerería Bellido / Banda de Música")
+        provs_existentes = sorted([p for p in df_global['Proveedor'].dropna().unique() if str(p).strip() != ""]) if not df_global.empty else []
+        proveedor_nuevo = st.selectbox("Proveedor / Hermano (elige de la lista o escribe uno nuevo):", options=provs_existentes, index=None, placeholder="Ej: Cerería Bellido o Juan Pérez...", accept_new_options=True) or ""
         num_factura = st.text_input("Nº de Ticket / Factura (Opcional):", placeholder="Ej: FAC-2026/089")
         concepto = st.text_input("Detalle específico:", placeholder="Ej: Compra de cirios para Altar de Cultos")
         importe = st.number_input("Importe del apunte (€):", min_value=0.01, step=5.0, format="%.2f")
