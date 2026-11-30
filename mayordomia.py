@@ -891,7 +891,7 @@ with p_reg:
     with c_r1:
         tipo = st.radio("Tipo de Apunte:", ["Ingreso", "Gasto"], horizontal=True)
         cuenta = st.radio("Destino / Origen del dinero:", ["Caja", "Banco"], horizontal=True)
-        forma_pago = st.selectbox("Forma o Canal de Pago:", ["Efectivo", "Tarjeta / TPV Físico"] if cuenta == "Caja" else ["Domiciliación Bancaria", "Transferencia Bancaria", "Cargo / Comisión Bancaria"])
+        forma_pago = st.selectbox("Forma o Canal de Pago:", ["Efectivo", "Tarjeta / TPV Físico"] if cuenta == "Caja" else ["Tarjeta / TPV", "Transferencia Bancaria", "Domiciliación Bancaria", "Cargo / Comisión Bancaria"])
         partida = st.selectbox("Concepto General o Partida:", obtener_partidas(tipo))
     with c_r2:
         provs_existentes = sorted([p for p in df_global['Proveedor'].dropna().unique() if str(p).strip() != ""]) if not df_global.empty else []
