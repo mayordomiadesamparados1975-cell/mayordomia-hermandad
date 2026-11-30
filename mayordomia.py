@@ -1202,7 +1202,6 @@ with p_pre:
         tablas_tot = dict()
         for tipo_comp in ["Ingreso", "Gasto"]:
             icono_t = "📈" if tipo_comp == "Ingreso" else "📉"
-            st.markdown(f"##### {icono_t} Comparativa Presupuestado vs Ejecutado ({tipo_comp}s)")
             datos_comp = list()
             tot_p, tot_e = 0.0, 0.0
             todas_partidas = obtener_partidas(tipo_comp)
@@ -1227,15 +1226,17 @@ with p_pre:
             tot_d = (tot_e - tot_p) if tipo_comp == "Ingreso" else (tot_p - tot_e)
             df_tot = pd.concat([df_comp, pd.DataFrame([{"Partida": f"TOTAL {tipo_comp.upper()}S", "Presupuestado (€)": tot_p, "Ejecutado (€)": tot_e, "Diferencia (€)": tot_d}])], ignore_index=True)
             tablas_tot[tipo_comp] = df_tot
-            st.dataframe(df_tot, use_container_width=True, hide_index=True)
-            c_pdf, c_ex, c_gr = st.columns((1, 1, 1.5))
-            with c_pdf:
-                st.download_button(f"📄 PDF {tipo_comp}s", data=generar_pdf_presupuesto(df_tot, tipo_comp), file_name=f"Presupuestos_{tipo_comp}s.pdf", mime="application/pdf", key=f"btn_pdf_{tipo_comp}", use_container_width=True)
-            with c_ex:
-                st.download_button(f"📥 Excel {tipo_comp}s", data=generar_excel(df_tot), file_name=f"Presupuestos_{tipo_comp}s.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key=f"btn_ex_{tipo_comp}", use_container_width=True)
-            with st.expander(f"📊 Ver Gráfico de {tipo_comp}s", expanded=False):
-                st.bar_chart(df_comp.set_index("Partida")[["Presupuestado (€)", "Ejecutado (€)"]])
-            st.markdown("---")
+
+            with st.expander(f"{icono_t} Comparativa Presupuestado vs Ejecutado ({tipo_comp}s) — Total Ejecutado: {tot_e:,.2f} €", expanded=False):
+                st.dataframe(df_tot, use_container_width=True, hide_index=True)
+                c_pdf, c_ex, c_gr = st.columns((1, 1, 1.5))
+                with c_pdf:
+                    st.download_button(f"📄 PDF {tipo_comp}s", data=generar_pdf_presupuesto(df_tot, tipo_comp), file_name=f"Presupuestos_{tipo_comp}s.pdf", mime="application/pdf", key=f"btn_pdf_{tipo_comp}", use_container_width=True)
+                with c_ex:
+                    st.download_button(f"📥 Excel {tipo_comp}s", data=generar_excel(df_tot), file_name=f"Presupuestos_{tipo_comp}s.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key=f"btn_ex_{tipo_comp}", use_container_width=True)
+                with st.expander(f"📊 Ver Gráfico de {tipo_comp}s", expanded=False):
+                    st.bar_chart(df_comp.set_index("Partida")[["Presupuestado (€)", "Ejecutado (€)"]])
+
         st.download_button(label="👑 IMPRIMIR INFORME PRESUPUESTARIO GLOBAL (CABILDO GENERAL - PDF)", data=generar_pdf_presupuesto_global(tablas_tot["Ingreso"], tablas_tot["Gasto"]), file_name="Informe_Presupuestario_Global_Cabildo.pdf", mime="application/pdf", use_container_width=True)
         st.markdown("---")
         with st.expander("⛪ Informe Oficial Palacio Arzobispal (Grupos 2 letras y Subcuentas)", expanded=False):
@@ -1251,6 +1252,7 @@ with p_pre:
             st.dataframe(df_r3, use_container_width=True, hide_index=True)
             st.markdown("**2. Desglose Específico por Subcuentas (2 letras + número):**")
             st.dataframe(df_d8, use_container_width=True, hide_index=True)
+
 with p_con:
     col_c1, col_c2 = st.columns(2)
     with col_c1:
