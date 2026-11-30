@@ -1463,9 +1463,19 @@ with p_con:
                                 conn.commit(); conn.sync()
                                 st.cache_data.clear(); st.rerun()
         st.divider()
-        st.subheader("🕰️ Visor Histórico de Ejercicios Anteriores (Solo Lectura)")
-        st.caption("Sube el archivo 'datos_hermandad.json' o el '.ZIP' de copia de seguridad para consultarlo sin alterar la contabilidad actual.")
-        arch_hist = st.file_uploader("Seleccionar respaldo (.json o .zip)", type=["json", "zip"], key="visor_hist_up")
+        with st.expander("🧹 Puesta a Cero tras Pruebas (Iniciar Nuevo Curso desde #1)", expanded=False):
+            st.warning("⚠️ Esta acción borrará TODOS los movimientos, traspasos internos y tickets subidos, reiniciando la numeración de asientos al **#1**. Se conservarán tus partidas, presupuestos, datos legales y saldos iniciales.")
+            confirm_reset = st.checkbox("Confirmo que deseo vaciar los apuntes de prueba e iniciar desde el asiento #1", key="chk_reset_pruebas")
+            if st.button("🗑️ VACIAR MOVIMIENTOS Y REINICIAR CONTADOR AL #1", disabled=not confirm_reset, use_container_width=True, key="btn_reset_pruebas"):
+                conn = conectar_bd(); cur = conn.cursor()
+                cur.execute("DELETE FROM contabilidad")
+                cur.execute("DELETE FROM traspasos_internos")
+                cur.execute("DELETE FROM archivos_nube")
+                cur.execute("DELETE FROM sqlite_sequence WHERE name IN ('contabilidad', 'traspasos_internos')")
+                conn.commit(); conn.sync()
+                st.cache_data.clear()
+                st.success("✅ Sistema limpio y contador reiniciado al #1. Ya puedes fijar los saldos iniciales reales y empezar el curso.")
+                st.rerun()
 
         if arch_hist is not None:
             try:
