@@ -198,7 +198,7 @@ def procesar_panel_remesas(archivo_excel):
             st.info(f"Se han detectado **{len(df_val)} hermanos con recibo válido** por un importe total de **{df_val['_imp_limpio'].sum():,.2f} €**.")
             df_preview = pd.DataFrame({"Hermano": df_val[col_nom], "Cuota (€)": df_val["_imp_limpio"], "Vencimiento": df_val[col_fec], "Concepto que se guardará": df_val["_concepto_final"]})
             st.dataframe(df_preview, use_container_width=True, hide_index=True)
-            if st.button(f"📥 VOLCAR {len(df_val)} RECIBOS EN BANCO", use_container_width=True):
+            if st.button(f"📥 VOLCAR {len(df_val)} RECIBOS EN BANCO", use_container_width=True, disabled=es_solo_lectura):
                 if not df_val.empty:
                     conn = conectar_bd(); cur = conn.cursor()
                     for _, r_b in df_val.iterrows():
@@ -318,7 +318,7 @@ def mostrar_panel_respaldos(df_global):
         st.warning("⚠️ Atención: Al restaurar un archivo .ZIP se reemplazarán todos los datos actuales por los de la copia.")
         zip_subido = st.file_uploader("Selecciona el archivo Backup_Integral (.zip):", type=["zip"], key="up_zip_restore")
         if zip_subido is not None:
-            if st.button("🔄 CONFIRMAR Y RESTAURAR AHORA", use_container_width=True):
+            if st.button("🔄 CONFIRMAR Y RESTAURAR AHORA", use_container_width=True, disabled=es_solo_lectura):
                 try:
                     restaurar_backup_zip(zip_subido)
                     st.success("¡Base de datos y tickets restaurados correctamente!"); st.rerun()
@@ -874,7 +874,7 @@ if modo_movil:
         st.warning(bloqueo_movil)
         st.button("🔒 GUARDADO DESACTIVADO POR CONCURRENCIA", disabled=True, use_container_width=True)
     else:
-        if st.button("✅ GUARDAR APUNTE AHORA", use_container_width=True, key="m_btn_save"):
+        if st.button("✅ GUARDAR APUNTE AHORA", use_container_width=True, disabled=es_solo_lectura, key="m_btn_save"):
             if not m_concepto.strip():
                 st.error("Escribe un detalle antes de guardar.")
             else:
@@ -1145,7 +1145,7 @@ with p_fil:
                 ed_imp = c_ed2.number_input("Importe (€):", value=float(r_edit.get('Importe (€)')), min_value=0.01, step=1.0, key=f"cef_imp_{id_a_editar}")
                 ed_file = st.file_uploader("📷 Añadir o Cambiar Foto del Ticket/Recibo:", type=["png", "jpg", "jpeg", "pdf"], key=f"cef_file_{id_a_editar}")
 
-                if st.button("💾 GUARDAR CAMBIOS EN EL ASIENTO", use_container_width=True, key=f"cef_btn_save_{id_a_editar}"):
+                if st.button("💾 GUARDAR CAMBIOS EN EL ASIENTO", use_container_width=True, disabled=es_solo_lectura, key=f"cef_btn_save_{id_a_editar}"):
                     n_arc = r_edit.get('Comprobante') if r_edit.get('Comprobante') else ""
                     if ed_file is not None:
                         n_arc = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{ed_file.name}"
@@ -1312,7 +1312,7 @@ with p_con:
             l_par = st.text_input("Parroquia / Sede Canónica:", value=dict_leg.get("leg_par", ""))
             l_reg = st.text_input("Nº Inscripción Registro Entidades Religiosas:", value=dict_leg.get("leg_reg", ""))
             l_ley = st.selectbox("¿Acogida a Ley 49/2002 (Mecenazgo)?", ["NO", "SI"], index=1 if dict_leg.get("leg_ley") == "SI" else 0)
-            if st.button("💾 Guardar Datos Canónicos", use_container_width=True, key="btn_sv_leg"):
+            if st.button("💾 Guardar Datos Canónicos", use_container_width=True, disabled=es_solo_lectura, key="btn_sv_leg"):
                 conn = conectar_bd(); cur = conn.cursor()
                 for k_l, v_l in [("leg_cif", l_cif.strip()), ("leg_loc", l_loc.strip()), ("leg_par", l_par.strip()), ("leg_reg", l_reg.strip()), ("leg_ley", l_ley)]:
                     cur.execute("INSERT OR REPLACE INTO config_sistema (clave, valor) VALUES (?, ?)", (k_l, v_l))
@@ -1323,7 +1323,7 @@ with p_con:
         st.markdown("**🎨 Crear Nuevas Partidas / Conceptos**")
         with st.expander("⛪ Cargar Plan Oficial Archidiócesis de Sevilla (Letras AH - VH)", expanded=False):
             st.caption("Carga los grupos principales (2 letras) y todas las subcuentas oficiales exigidas por Palacio Arzobispal.")
-            if st.button("📥 Cargar Catálogo Oficial Palacio (Letras)", use_container_width=True, key="btn_plan_sevilla"):
+            if st.button("📥 Cargar Catálogo Oficial Palacio (Letras)", use_container_width=True, disabled=es_solo_lectura, key="btn_plan_sevilla"):
                 plan_palacio = [
                     # GASTOS (LH a VH)
                     ("Gasto", "LH - COMPRAS (para vender)"),
@@ -1426,7 +1426,7 @@ with p_con:
                 st.cache_data.clear()
                 st.success("Catálogo oficial con letras (AH - VH) cargado."); st.rerun()
             st.markdown("---")
-            if st.button("🧹 Limpiar Partidas Antiguas (Numéricas / Iniciales)", use_container_width=True, key="btn_limpiar_antiguas"):
+            if st.button("🧹 Limpiar Partidas Antiguas (Numéricas / Iniciales)", use_container_width=True, disabled=es_solo_lectura, key="btn_limpiar_antiguas"):
                 codigos_validos = ("AH", "BH", "CH", "DH", "EH", "FH", "GH", "HH", "IH", "LH", "MH", "NH", "OH", "PH", "QH", "RH", "SH", "TH", "UH", "VH")
                 df_todas_p = leer_tabla_turso("SELECT id, nombre FROM partidas_personalizadas")
                 if not df_todas_p.empty:
@@ -1469,7 +1469,7 @@ with p_con:
                         with cp2:
                             with st.popover("✏️", use_container_width=True):
                                 nuevo_nom = st.text_input("Nuevo nombre:", value=pnom, key=f"ed_p_{pid}")
-                                if st.button("Guardar", key=f"sv_p_{pid}", use_container_width=True):
+                                if st.button("Guardar", key=f"sv_p_{pid}", use_container_width=True, disabled=es_solo_lectura):
                                     if nuevo_nom.strip() and nuevo_nom.strip() != pnom:
                                         try:
                                             conn = conectar_bd(); cur = conn.cursor()
