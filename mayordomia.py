@@ -740,7 +740,7 @@ def dibujar_tabla_movimientos(df_f):
                 if st.session_state.get(f"img_lista_{r_id}"):
                     cd.download_button(label="⬇️ Descargar Ticket", data=st.session_state[f"img_lista_{r_id}"], file_name=r_com, key=f"dl_img_{r_id}", use_container_width=True)
             
-            if cd.button("❌ Eliminar Asiento", key=f"del_{r_id}", use_container_width=True):
+            if cd.button("❌ Eliminar Asiento", key=f"del_{r_id}", disabled=es_solo_lectura, use_container_width=True):
                 borrar_registro(r_id)
                 st.cache_data.clear()
                 st.rerun()
