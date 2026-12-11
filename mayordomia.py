@@ -15,21 +15,42 @@ st.markdown("<style>.main { background-color: #FDFCFB; } h1, h2, h3 { color: #80
 
 if "autenticado" not in st.session_state:
     st.session_state.autenticado = False
+if "rol_usuario" not in st.session_state:
+    st.session_state.rol_usuario = ""
+if "solo_lectura" not in st.session_state:
+    st.session_state.solo_lectura = True
 
 if not st.session_state.autenticado:
     col1, col2, col3 = st.columns([1, 2, 1])
     with col2:
-        st.image("escudo.png", width=250)
+        if os.path.exists("escudo.png"):
+            st.image("escudo.png", width=220)
         st.title("Hermandad de Nuestra Señora de los Desamparados")
-        st.subheader("Acceso Mayordomía")
-        clave = st.text_input("Contraseña de acceso", type="password")
+        st.subheader("Acceso Junta de Gobierno — Área de Mayordomía")
+        cargos_mayordomia = ["Mayordomo 1º", "Mayordomo 2º"]
+        cargos_consulta = ["Hermano Mayor", "Teniente Hermano Mayor", "Fiscal", "Secretaría"]
+        cargo_sel = st.selectbox("Seleccione su Cargo en Junta:", cargos_mayordomia + cargos_consulta)
+        clave = st.text_input("Contraseña de acceso:", type="password")
         if st.button("Entrar", use_container_width=True):
-            if clave == st.secrets.get("password_hermandad", "Desamparados2026"):
+            pass_may = st.secrets.get("password_hermandad", "Desamparados2026")
+            pass_con = st.secrets.get("password_consulta", "ConsultaJunta1975")
+            if cargo_sel in cargos_mayordomia and clave == pass_may:
                 st.session_state.autenticado = True
+                st.session_state.rol_usuario = cargo_sel
+                st.session_state.solo_lectura = False
+                st.rerun()
+            elif cargo_sel in cargos_consulta and clave == pass_con:
+                st.session_state.autenticado = True
+                st.session_state.rol_usuario = cargo_sel
+                st.session_state.solo_lectura = True
                 st.rerun()
             else:
-                st.error("Contraseña incorrecta")
+                st.error("Contraseña incorrecta para el cargo seleccionado.")
     st.stop()
+
+es_solo_lectura = st.session_state.get("solo_lectura", True)
+quien_opera = st.session_state.get("rol_usuario", "Junta")
+
 
 @st.cache_resource
 def obtener_sesion_http():
