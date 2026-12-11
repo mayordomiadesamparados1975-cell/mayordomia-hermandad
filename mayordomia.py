@@ -902,7 +902,7 @@ c2.metric("🏦 Saldo Real en Banco", f"{s_banco:,.2f} €")
 c3.metric("💰 Caja Total Cofradía", f"{(s_caja + s_banco):,.2f} €")
 st.markdown("---")
 
-quien_opera = st.selectbox("👤 Identificación de usuario activo:", ["Mayordomo", "Secretario", "Hermano Mayor", "Diputado de Gobierno"], key="usr_activo")
+st.caption(f"👤 Sesión iniciada como: **{quien_opera}** ({'Solo Lectura' if es_solo_lectura else 'Control Total Mayordomía'})")
 st.markdown("---")
 # --- FIN DE LA CABECERA ---
 
@@ -910,6 +910,7 @@ st.markdown("---")
 p_reg, p_fil, p_pre, p_con = st.tabs(["📝 Registrar Movimiento", "🔍 Libro Diario y Filtros", "📊 Presupuestos y Cierre Anual", "⚙️ Configuración y Respaldos"])
 
 with p_reg:
+
     c_r1, c_r2 = st.columns(2)
     with c_r1:
         tipo = st.radio("Tipo de Apunte:", ["Ingreso", "Gasto"], horizontal=True)
