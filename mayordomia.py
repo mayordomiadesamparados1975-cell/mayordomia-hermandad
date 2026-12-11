@@ -51,6 +51,8 @@ if not st.session_state.autenticado:
 es_solo_lectura = st.session_state.get("solo_lectura", True)
 quien_opera = st.session_state.get("rol_usuario", "Junta")
 
+if es_solo_lectura:
+    st.info(f"👁️ **MODO SOLO LECTURA ({quien_opera})**: Puede consultar saldos, filtrar el Libro Diario y descargar informes oficiales en PDF o Excel. Las funciones de grabación y edición están deshabilitadas.")
 
 @st.cache_resource
 def obtener_sesion_http():
