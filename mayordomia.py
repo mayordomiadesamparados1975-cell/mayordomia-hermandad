@@ -946,7 +946,7 @@ with p_reg:
         st.warning(bloqueo_msg)
         st.button("🔒 GUARDADO DESACTIVADO TEMPORALMENTE", disabled=True, use_container_width=True)
     else:
-        if st.button("Asentar Asiento Contable", use_container_width=True):
+        if st.button("Asentar Asiento Contable", use_container_width=True, disabled=es_solo_lectura):
             if not concepto.strip():
                 st.error("Por favor, añada una descripción o detalle antes de guardar.")
             else:
@@ -1032,7 +1032,7 @@ with p_reg:
             st.warning(bloqueo_traspaso)
             st.button("🔒 TRASPASO DESACTIVADO TEMPORALMENTE", disabled=True, use_container_width=True)
         else:
-            if st.button("Confirmar y Registrar Traspaso Interno", use_container_width=True):
+            if st.button("Confirmar y Registrar Traspaso Interno", use_container_width=True, disabled=es_solo_lectura):
                 registrar_presencia_usuario(quien_opera, "Traspaso de Fondos")
                 conn = conectar_bd(); cur = conn.cursor()
                 cur.execute("INSERT INTO traspasos_internos (fecha, origen, destino, importe, concepto) VALUES (?, ?, ?, ?, ?)", (datetime.now().strftime("%Y-%m-%d %H:%M"), t_origen, t_destino, t_importe, t_concepto.strip()))
@@ -1203,7 +1203,7 @@ with p_pre:
         p_sel = st.selectbox("Seleccione Partida:", obtener_partidas(p_tipo_sel), key="pres_part")
         val_actual_p = float(dict_pres.get(p_sel, 0.0))
         nuevo_pres = st.number_input("Presupuesto Asignado (€):", min_value=0.0, value=val_actual_p, step=50.0, format="%.2f")
-        if st.button("💾 Fijar Presupuesto", use_container_width=True):
+        if st.button("💾 Fijar Presupuesto", use_container_width=True, disabled=es_solo_lectura):
             conn = conectar_bd(); cur = conn.cursor()
             cur.execute("INSERT OR REPLACE INTO presupuestos (partida, tipo, importe_presupuestado) VALUES (?, ?, ?)", (p_sel, p_tipo_sel, nuevo_pres))
             conn.commit(); conn.sync()
@@ -1213,7 +1213,7 @@ with p_pre:
         st.markdown("**🔒 Cierre de Ejercicio Anual**")
         st.warning("Genera el Acta Oficial en PDF y Excel del año, limpia el libro diario y traspasa el saldo final como fondo inicial del nuevo curso.")
         anio_cierre = st.text_input("Nombre del Ejercicio a cerrar:", value=str(date.today().year))
-        if st.button("⚠️ EJECUTAR CIERRE ANUAL", use_container_width=True):
+        if st.button("⚠️ EJECUTAR CIERRE ANUAL", use_container_width=True, disabled=es_solo_lectura):
             if not df_global.empty:
                 pdf_cierre_bytes = generar_pdf_cierre(df_global, anio_cierre, caja_ini, banco_ini, s_caja, s_banco).getvalue()
                 st.session_state["ultimo_pdf_cierre"] = pdf_cierre_bytes
@@ -1294,7 +1294,7 @@ with p_con:
         st.markdown("**💰 Fondos Iniciales de Apertura**")
         caja_inf = st.number_input("Dinero inicial en Caja Física (€):", min_value=0.0, value=float(caja_ini), step=50.0, format="%.2f")
         banco_inf = st.number_input("Dinero inicial en Cuenta Bancaria (€):", min_value=0.0, value=float(banco_ini), step=50.0, format="%.2f")
-        if st.button("💾 Guardar Saldos Iniciales", use_container_width=True):
+        if st.button("💾 Guardar Saldos Iniciales", use_container_width=True, disabled=es_solo_lectura):
             conn = conectar_bd(); cur = conn.cursor()
             cur.execute("UPDATE saldos_iniciales SET caja_inicio = ?, banco_inicio = ? WHERE id = 1", (caja_inf, banco_inf))
             conn.commit(); conn.sync()
@@ -1441,7 +1441,7 @@ with p_con:
                     st.success(f"Se han eliminado {borradas} partidas antiguas."); st.rerun()
         c_tipo = st.selectbox("Asociar nueva partida a:", ["Ingreso", "Gasto"], key="new_part_tipo")
         c_nombre = st.text_input("Nombre de la nueva partida:", placeholder="Ej: DH1 - Cuota de Hermanos")
-        if st.button("Guardar Nueva Partida", use_container_width=True):
+        if st.button("Guardar Nueva Partida", use_container_width=True,disabled=es_solo_lectura):
             if not c_nombre.strip():
                 st.error("Escriba el nombre de la partida.")
             else:
