@@ -986,7 +986,7 @@ with p_reg:
             st.warning(bloqueo_tsk)
             st.button("🔒 GUARDADO DESACTIVADO TEMPORALMENTE", disabled=True, use_container_width=True, key="tsk_lock")
         else:
-            if st.button("✅ ASENTAR CIERRE DE TASKILLA SIXTINA AHORA", use_container_width=True, key="btn_save_tsk"):
+            if st.button("✅ ASENTAR CIERRE DE TASKILLA SIXTINA AHORA", use_container_width=True, disabled=es_solo_lectura, key="btn_save_tsk"):
                 if tsk_efectivo == 0 and tsk_tarjeta == 0 and tsk_gastos == 0:
                     st.error("Introduce al menos un importe en Efectivo, Tarjeta o Gastos menores.")
                 else:
