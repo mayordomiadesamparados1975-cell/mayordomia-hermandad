@@ -182,3 +182,10 @@ def obtener_escudo_b64():
         with open("escudo.png", "rb") as f:
             return base64.b64encode(f.read()).decode()
     return ""
+def obtener_partidas(tipo):
+    df_p = leer_tabla_turso(f"SELECT nombre FROM partidas_personalizadas WHERE tipo = '{tipo}' ORDER BY nombre ASC")
+    if not df_p.empty:
+        return df_p['nombre'].tolist()
+    if tipo == "Ingreso":
+        return ["DH1 - Cuota de Hermanos", "EH1 - Donativos y Limosnas", "IH2 - Ambigú / Convivencias"]
+    return ["AH1 - Cultos y Función Principal", "BH1 - Caridad y Obra Social", "LH1 - Mantenimiento y Suministros"]
