@@ -328,10 +328,11 @@ with p_reg:
         else:
             provs_frecuentes, todos_provs = [], []
 
-        prov_raw = st.selectbox("Proveedor / Hermano (frecuentes o escribe nombre):", options=provs_frecuentes, index=None, placeholder="Ej: Cerería Bellido o Juan Pérez...", accept_new_options=True) or ""
-        coincidencia = next((p for p in todos_provs if prov_raw.strip() and p.lower().startswith(prov_raw.strip().lower())), None)
-        proveedor_nuevo = coincidencia if coincidencia else prov_raw.strip()
-        if coincidencia and coincidencia.lower() != prov_raw.strip().lower():
+        prov_frec = st.selectbox("Proveedor / Hermano frecuente (opcional):", options=[""] + provs_frecuentes, format_func=lambda x: "— Escribir nombre abajo o elegir frecuente —" if x == "" else x)
+        prov_escrito = st.text_input("Nombre del Proveedor / Hermano:", value=prov_frec, placeholder="Ej: Cerería Bellido o Juan Pérez...")
+        coincidencia = next((p for p in todos_provs if prov_escrito.strip() and p.lower().startswith(prov_escrito.strip().lower())), None)
+        proveedor_nuevo = coincidencia if coincidencia else prov_escrito.strip()
+        if coincidencia and coincidencia.lower() != prov_escrito.strip().lower():
             st.caption(f"✨ Completado con historial: **{coincidencia}**")
         concepto = st.text_input("Detalle específico:", placeholder="Ej: Compra de cirios para Altar de Cultos")
         c_sub1, c_sub2 = st.columns(2)
