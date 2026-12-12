@@ -137,6 +137,7 @@ def dibujar_tabla_movimientos(df_f):
             
             if cd.button("❌ Eliminar Asiento", key=f"del_{r_id}", disabled=es_solo_lectura, use_container_width=True):
                 borrar_registro(r_id)
+                registrar_auditoria(quien_opera, "BORRADO ASIENTO", f"Eliminado asiento #{r_id} ({r_par}: {r_imp:.2f}€)")
                 st.cache_data.clear()
                 st.rerun()
 def dibujar_tabla_traspasos(df_t):
@@ -407,6 +408,7 @@ with p_reg:
                         cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Gasto', 'Caja', ?, 'Ambigú Taskilla Sixtina', '', ?, 'Efectivo', ?, ?, 0, 0)", (f_ahora, tsk_part_gas, f"Gastos menores barra Taskilla Sixtina ({desc_acto})", tsk_gastos, n_arc))
                     
                     conn.commit(); conn.sync()
+                    registrar_auditoria(quien_opera, "NUEVO ASIENTO", f"{tipo} de {importe:.2f}€ en {cuenta} ({partida} - {concepto[:40]})")
                     st.cache_data.clear()
                     st.success("¡Cierre de la Taskilla Sixtina asentado automáticamente en Caja y Banco!"); st.rerun()
     with st.expander("🏦 Importar Remesa de Cuotas desde Excel del Banco (.xlsx / .xls)", expanded=False):
@@ -886,6 +888,14 @@ with p_con:
                                 cur.execute("DELETE FROM partidas_personalizadas WHERE id = ?", (pid,))
                                 conn.commit(); conn.sync()
                                 st.cache_data.clear(); st.rerun()
+        st.divider()
+        with st.expander("🛡️ Registro de Auditoría y Trazabilidad (Control Fiscal)", expanded=False):
+            df_aud = leer_tabla_turso("SELECT fecha_hora AS 'Fecha y Hora', usuario AS 'Cargo', accion AS 'Acción', detalle AS 'Detalle' FROM auditoria ORDER BY id DESC LIMIT 100")
+            if not df_aud.empty:
+                st.dataframe(df_aud, use_container_width=True, hide_index=True)
+            else:
+                st.info("Aún no hay eventos registrados en la auditoría.")
+
         st.divider()
         with st.expander("🧹 Puesta a Cero tras Pruebas (Iniciar Nuevo Curso desde #1)", expanded=False):
             st.warning("⚠️ Esta acción borrará TODOS los movimientos, traspasos internos y tickets subidos, reiniciando la numeración de asientos al **#1**. Se conservarán tus partidas, presupuestos, datos legales y saldos iniciales.")
