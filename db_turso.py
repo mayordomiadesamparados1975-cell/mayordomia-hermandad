@@ -3,6 +3,7 @@ import requests
 import pandas as pd
 import io
 import os
+from PIL import Image
 import zipfile
 import base64
 import json
@@ -119,12 +120,29 @@ def conectar_bd():
         cursor.execute("CREATE TABLE IF NOT EXISTS presupuestos (partida TEXT PRIMARY KEY, tipo TEXT NOT NULL, importe_presupuestado REAL DEFAULT 0.0)")
         cursor.execute("CREATE TABLE IF NOT EXISTS archivos_nube (nombre TEXT PRIMARY KEY, datos_b64 TEXT NOT NULL)")
         cursor.execute("CREATE TABLE IF NOT EXISTS config_sistema (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)")
+        cursor.execute("CREATE TABLE IF NOT EXISTS auditoria (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha_hora TEXT NOT NULL, usuario TEXT NOT NULL, accion TEXT NOT NULL, detalle TEXT)")
         st.session_state.bd_inicializada = True
     return conn
 
 def guardar_archivo_nube(nombre, datos_bytes):
+    if nombre.lower().endswith((".png", ".jpg", ".jpeg")):
+        try:
+            img = Image.open(io.BytesIO(datos_bytes))
+            if img.mode in ("RGBA", "P"):
+                img = img.convert("RGB")
+            img.thumbnail((1100, 1100))
+            buf_comp = io.BytesIO()
+            img.save(buf_comp, format="JPEG", quality=75, optimize=True)
+            datos_bytes = buf_comp.getvalue()
+        except Exception:
+            pass
     b64_str = base64.b64encode(datos_bytes).decode("utf-8")
     ejecutar_turso_http("INSERT OR REPLACE INTO archivos_nube (nombre, datos_b64) VALUES (?, ?)", (nombre, b64_str))
+
+def registrar_auditoria(usuario, accion, detalle):
+    ahora_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    ejecutar_turso_http("INSERT INTO auditoria (fecha_hora, usuario, accion, detalle) VALUES (?, ?, ?, ?)", (ahora_str, usuario, accion, detalle))
+
 
 def leer_archivo_nube(nombre):
     _, rows = ejecutar_turso_http("SELECT datos_b64 FROM archivos_nube WHERE nombre = ?", (nombre,))
