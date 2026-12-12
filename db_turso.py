@@ -189,3 +189,12 @@ def obtener_partidas(tipo):
     if tipo == "Ingreso":
         return ["DH1 - Cuota de Hermanos", "EH1 - Donativos y Limosnas", "IH2 - Ambigú / Convivencias"]
     return ["AH1 - Cultos y Función Principal", "BH1 - Caridad y Obra Social", "LH1 - Mantenimiento y Suministros"]
+def generar_excel(df, agrupar=False):
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        if agrupar and "Partida" in df.columns:
+            df.sort_values(by=["Partida", "Fecha"] if "Fecha" in df.columns else ["Partida"]).to_excel(writer, index=False, sheet_name="Contabilidad")
+        else:
+            df.to_excel(writer, index=False, sheet_name="Contabilidad")
+    buf.seek(0)
+    return buf.getvalue()
