@@ -7,6 +7,55 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 from db_turso import *
 
+st.set_page_config(page_title="Hermandad de Ntra. Sra. de los Desamparados", page_icon="escudo.png", layout="wide")
+if os.path.exists("escudo.png"):
+    with open("escudo.png", "rb") as _f:
+        _ico_b64 = base64.b64encode(_f.read()).decode()
+    st.markdown(f'<link rel="apple-touch-icon" href="data:image/png;base64,{_ico_b64}"><link rel="icon" sizes="192x192" href="data:image/png;base64,{_ico_b64}">', unsafe_allow_html=True)
+st.markdown("<style>.main { background-color: #FDFCFB; } h1, h2, h3 { color: #800020 !important; font-family: 'Georgia', serif; } .stButton>button { background-color: #800020; color: white; border-radius: 4px; border: none; font-weight: bold; } .stButton>button:hover { background-color: #5C0017; color: white; } div[data-testid='stMetricValue'] { font-size: 26px; font-weight: bold; color: #800020; } div[data-testid='stMetricLabel'] { font-size: 13px; font-weight: 600; color: #4B5563; } .stRadio>label { font-weight: bold; }</style>", unsafe_allow_html=True)
+
+if "autenticado" not in st.session_state:
+    st.session_state.autenticado = False
+if "rol_usuario" not in st.session_state:
+    st.session_state.rol_usuario = ""
+if "solo_lectura" not in st.session_state:
+    st.session_state.solo_lectura = True
+
+if not st.session_state.autenticado:
+    col1, col2, col3 = st.columns([1, 2, 1])
+    with col2:
+        if os.path.exists("escudo.png"):
+            st.image("escudo.png", width=220)
+        st.title("Hermandad de Nuestra Señora de los Desamparados")
+        st.subheader("Acceso Junta de Gobierno — Área de Mayordomía")
+        cargos_mayordomia = ["Mayordomo 1º", "Mayordomo 2º"]
+        cargos_consulta = ["Hermano Mayor", "Teniente Hermano Mayor", "Fiscal", "Secretaría"]
+        cargo_sel = st.selectbox("Seleccione su Cargo en Junta:", cargos_mayordomia + cargos_consulta)
+        clave = st.text_input("Contraseña de acceso:", type="password")
+        if st.button("Entrar", use_container_width=True):
+            pass_may = st.secrets.get("password_hermandad", "Desamparados2026")
+            pass_con = st.secrets.get("password_consulta", "ConsultaJunta1975")
+            if cargo_sel in cargos_mayordomia and clave == pass_may:
+                st.session_state.autenticado = True
+                st.session_state.rol_usuario = cargo_sel
+                st.session_state.solo_lectura = False
+                st.rerun()
+            elif cargo_sel in cargos_consulta and clave == pass_con:
+                st.session_state.autenticado = True
+                st.session_state.rol_usuario = cargo_sel
+                st.session_state.solo_lectura = True
+                st.rerun()
+            else:
+                st.error("Contraseña incorrecta para el cargo seleccionado.")
+    st.stop()
+
+es_solo_lectura = st.session_state.get("solo_lectura", True)
+quien_opera = st.session_state.get("rol_usuario", "Junta")
+
+if es_solo_lectura:
+    st.info(f"👁️ **MODO SOLO LECTURA ({quien_opera})**: Puede consultar saldos, filtrar el Libro Diario y descargar informes oficiales en PDF o Excel. Las funciones de grabación y edición están deshabilitadas.")
+
+
 def mostrar_panel_respaldos(df_global):
     st.markdown("---")
     st.markdown("**🛡️ Copias de Seguridad y Restauración**")
