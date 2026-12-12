@@ -593,6 +593,13 @@ if modo_movil:
             col_ic = "🟢" if r_m.get('Tipo') == 'Ingreso' else "🔴"
             st.markdown(f"{col_ic} **{r_m.get('Importe (€)'):,.2f} €** — {r_m.get('Partida')} ({r_m.get('Concepto')}) <br/><small style='color:gray;'>{r_m.get('Fecha')} | {r_m.get('Cuenta')}</small>", unsafe_allow_html=True)
     st.stop()
+
+es_solo_lectura = st.session_state.get("solo_lectura", True)
+quien_opera = st.session_state.get("rol_usuario", "Junta")
+
+if es_solo_lectura:
+    st.info(f"👁️ **MODO SOLO LECTURA ({quien_opera})**: Puede consultar saldos, filtrar el Libro Diario y descargar informes oficiales en PDF o Excel. Las funciones de grabación y edición están deshabilitadas.")
+
 # 4. Si es ordenador de escritorio, muestra las tarjetas normales y el identificador
 c1, c2, c3 = st.columns(3)
 c1.metric("🏪 Saldo Real en Caja Física", f"{s_caja:,.2f} €")
