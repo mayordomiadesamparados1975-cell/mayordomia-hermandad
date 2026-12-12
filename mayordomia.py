@@ -360,6 +360,7 @@ with p_reg:
                 conn = conectar_bd(); cursor = conn.cursor()
                 cursor.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)", (datetime.now().strftime("%Y-%m-%d %H:%M"), tipo, cuenta, partida, proveedor_nuevo.strip(), num_factura.strip(), concepto, forma_pago, importe, n_arc, 1 if es_pendiente else 0))
                 conn.commit(); conn.sync()
+                registrar_auditoria(quien_opera, "NUEVO ASIENTO", f"{tipo} de {importe:.2f} € en {cuenta} ({partida} - {concepto[:40]})")
                 st.cache_data.clear()
                 st.success("Asiento grabado en la nube."); st.rerun()
 
@@ -408,9 +409,10 @@ with p_reg:
                         cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Gasto', 'Caja', ?, 'Ambigú Taskilla Sixtina', '', ?, 'Efectivo', ?, ?, 0, 0)", (f_ahora, tsk_part_gas, f"Gastos menores barra Taskilla Sixtina ({desc_acto})", tsk_gastos, n_arc))
                     
                     conn.commit(); conn.sync()
-                    registrar_auditoria(quien_opera, "NUEVO ASIENTO", f"{tipo} de {importe:.2f}€ en {cuenta} ({partida} - {concepto[:40]})")
+                    registrar_auditoria(quien_opera, "CIERRE TASKILLA", f"Arqueo {desc_acto} (Efec: {tsk_efectivo:.2f} €, Tarj: {tsk_tarjeta:.2f} €, Gas: {tsk_gastos:.2f} €)")
                     st.cache_data.clear()
                     st.success("¡Cierre de la Taskilla Sixtina asentado automáticamente en Caja y Banco!"); st.rerun()
+
     with st.expander("🏦 Importar Remesa de Cuotas desde Excel del Banco (.xlsx / .xls)", expanded=False):
         st.caption("Sube el archivo Excel exportado por tu banco para registrar automáticamente cada hermano junto con su cuota abonada en la cuenta Banco.")
         df_plantilla = pd.DataFrame([
