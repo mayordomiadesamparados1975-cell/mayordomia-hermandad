@@ -907,11 +907,13 @@ with p_con:
                 cur.execute("DELETE FROM contabilidad")
                 cur.execute("DELETE FROM traspasos_internos")
                 cur.execute("DELETE FROM archivos_nube")
-                cur.execute("DELETE FROM sqlite_sequence WHERE name IN ('contabilidad', 'traspasos_internos')")
+                cur.execute("DELETE FROM auditoria")
+                cur.execute("DELETE FROM sqlite_sequence WHERE name IN ('contabilidad', 'traspasos_internos', 'auditoria')")
                 conn.commit(); conn.sync()
                 st.cache_data.clear()
                 st.success("✅ Sistema limpio y contador reiniciado al #1. Ya puedes fijar los saldos iniciales reales y empezar el curso.")
                 st.rerun()
+
 
         st.divider()
         st.subheader("🕰️ Visor Histórico de Ejercicios Anteriores (Solo Lectura)")
