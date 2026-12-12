@@ -2,6 +2,7 @@ import streamlit as st
 import requests
 import pandas as pd
 import io
+import os
 import zipfile
 import base64
 import json
@@ -175,3 +176,9 @@ def restaurar_backup_zip(archivo_zip):
                 nom_real = item.replace("tickets/", "", 1)
                 b64_str = base64.b64encode(zf.read(item)).decode("utf-8")
                 ejecutar_turso_http("INSERT OR REPLACE INTO archivos_nube (nombre, datos_b64) VALUES (?, ?)", (nom_real, b64_str))
+@st.cache_data
+def obtener_escudo_b64():
+    if os.path.exists("escudo.png"):
+        with open("escudo.png", "rb") as f:
+            return base64.b64encode(f.read()).decode()
+    return ""
