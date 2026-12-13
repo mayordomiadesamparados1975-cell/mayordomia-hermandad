@@ -8,6 +8,22 @@ import zipfile
 import base64
 import json
 from datetime import datetime
+from zoneinfo import ZoneInfo
+import re
+
+ZONA_MADRID = ZoneInfo("Europe/Madrid")
+
+def ahora_madrid():
+    return datetime.now(ZONA_MADRID).replace(tzinfo=None)
+
+from zoneinfo import ZoneInfo
+import re
+
+ZONA_MADRID = ZoneInfo("Europe/Madrid")
+
+def ahora_madrid():
+    return datetime.now(ZONA_MADRID).replace(tzinfo=None)
+
 from operator import itemgetter
 
 @st.cache_resource
@@ -35,6 +51,10 @@ def ejecutar_turso_http(sql, params=()):
     try:
         r = obtener_sesion_http().post(url, json=payload, timeout=15)
     except requests.exceptions.RequestException:
+        # Solo se reintentan lecturas. Reintentar una escritura podría duplicarla
+        # si Turso la ejecutó pero se perdió la respuesta.
+        if not sql.lstrip().upper().startswith(("SELECT", "PRAGMA")):
+            raise
         obtener_sesion_http.clear()
         r = obtener_sesion_http().post(url, json=payload, timeout=15)
     r.raise_for_status()
@@ -80,7 +100,7 @@ def leer_tabla_turso(sql):
     return pd.DataFrame(rows, columns=cols)
 
 def registrar_presencia_usuario(nombre_usuario, accion="registrar"):
-    ahora_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    ahora_str = ahora_madrid().strftime("%Y-%m-%d %H:%M:%S")
     ejecutar_turso_http("INSERT OR REPLACE INTO config_sistema (clave, valor) VALUES ('ultimo_usuario', ?)", (f"{nombre_usuario} ({ahora_str})",))
     ejecutar_turso_http("INSERT OR REPLACE INTO config_sistema (clave, valor) VALUES ('ultima_accion', ?)", (accion,))
 
@@ -94,7 +114,7 @@ def comprobar_bloqueo_concurrencia(nombre_actual):
             if nombre_actual not in user_info:
                 fecha_partes = user_info.split("(")[1].replace(")", "").strip()
                 fecha_dt = datetime.strptime(fecha_partes, "%Y-%m-%d %H:%M:%S")
-                if (datetime.now() - fecha_dt).total_seconds() < 300:
+                if (ahora_madrid() - fecha_dt).total_seconds() < 300:
                     return f"⚠️ {user_info} está usando el módulo de {accion_info} ahora mismo. Espera a que termine para evitar duplicados."
     except:
         pass
@@ -104,7 +124,7 @@ def conectar_bd():
     conn = TursoConn()
     if "bd_inicializada" not in st.session_state:
         cursor = conn.cursor()
-        cursor.execute("CREATE TABLE IF NOT EXISTS contabilidad (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT NOT NULL, tipo TEXT NOT NULL, origen_destino TEXT NOT NULL, partida TEXT NOT NULL, proveedor TEXT DEFAULT '', num_factura TEXT DEFAULT '', concepto TEXT NOT NULL, forma_pago TEXT NOT NULL, importe REAL NOT NULL, comprobante TEXT, eliminado INTEGER DEFAULT 0, pendiente INTEGER DEFAULT 0)")
+        cursor.execute("CREATE TABLE IF NOT EXISTS contabilidad (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT NOT NULL, tipo TEXT NOT NULL, origen_destino TEXT NOT NULL, partida TEXT NOT NULL, proveedor TEXT DEFAULT '', num_factura TEXT DEFAULT '', concepto TEXT NOT NULL, forma_pago TEXT NOT NULL, importe REAL NOT NULL CHECK (importe > 0), comprobante TEXT, eliminado INTEGER DEFAULT 0, pendiente INTEGER DEFAULT 0)")
         try: cursor.execute("ALTER TABLE contabilidad ADD COLUMN eliminado INTEGER DEFAULT 0")
         except: pass
         try: cursor.execute("ALTER TABLE contabilidad ADD COLUMN pendiente INTEGER DEFAULT 0")
@@ -113,7 +133,7 @@ def conectar_bd():
         except: pass
         try: cursor.execute("ALTER TABLE contabilidad ADD COLUMN num_factura TEXT DEFAULT ''")
         except: pass
-        cursor.execute("CREATE TABLE IF NOT EXISTS traspasos_internos (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT NOT NULL, origen TEXT NOT NULL, destino TEXT NOT NULL, importe REAL NOT NULL, concepto TEXT NOT NULL)")
+        cursor.execute("CREATE TABLE IF NOT EXISTS traspasos_internos (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT NOT NULL, origen TEXT NOT NULL, destino TEXT NOT NULL, importe REAL NOT NULL CHECK (importe > 0), concepto TEXT NOT NULL)")
         cursor.execute("CREATE TABLE IF NOT EXISTS partidas_personalizadas (id INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT NOT NULL, nombre TEXT NOT NULL UNIQUE)")
         cursor.execute("CREATE TABLE IF NOT EXISTS saldos_iniciales (id INTEGER PRIMARY KEY, caja_inicio REAL DEFAULT 0.0, banco_inicio REAL DEFAULT 0.0)")
         cursor.execute("INSERT OR IGNORE INTO saldos_iniciales (id, caja_inicio, banco_inicio) VALUES (1, 0.0, 0.0)")
@@ -121,6 +141,13 @@ def conectar_bd():
         cursor.execute("CREATE TABLE IF NOT EXISTS archivos_nube (nombre TEXT PRIMARY KEY, datos_b64 TEXT NOT NULL)")
         cursor.execute("CREATE TABLE IF NOT EXISTS config_sistema (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)")
         cursor.execute("CREATE TABLE IF NOT EXISTS auditoria (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha_hora TEXT NOT NULL, usuario TEXT NOT NULL, accion TEXT NOT NULL, detalle TEXT)")
+        for _sql_idx in (
+            "CREATE INDEX IF NOT EXISTS idx_contabilidad_fecha ON contabilidad(fecha)",
+            "CREATE INDEX IF NOT EXISTS idx_contabilidad_partida ON contabilidad(tipo, partida)",
+            "CREATE INDEX IF NOT EXISTS idx_auditoria_fecha ON auditoria(fecha_hora)",
+        ):
+            try: cursor.execute(_sql_idx)
+            except Exception: pass
         st.session_state.bd_inicializada = True
     return conn
 
@@ -130,9 +157,9 @@ def guardar_archivo_nube(nombre, datos_bytes):
             img = Image.open(io.BytesIO(datos_bytes))
             if img.mode in ("RGBA", "P"):
                 img = img.convert("RGB")
-            img.thumbnail((1100, 1100))
+            img.thumbnail((1600, 1600))
             buf_comp = io.BytesIO()
-            img.save(buf_comp, format="JPEG", quality=75, optimize=True)
+            img.save(buf_comp, format="JPEG", quality=90, optimize=True)
             datos_bytes = buf_comp.getvalue()
         except Exception:
             pass
@@ -140,7 +167,7 @@ def guardar_archivo_nube(nombre, datos_bytes):
     ejecutar_turso_http("INSERT OR REPLACE INTO archivos_nube (nombre, datos_b64) VALUES (?, ?)", (nombre, b64_str))
 
 def registrar_auditoria(usuario, accion, detalle):
-    ahora_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    ahora_str = ahora_madrid().strftime("%Y-%m-%d %H:%M:%S")
     ejecutar_turso_http("INSERT INTO auditoria (fecha_hora, usuario, accion, detalle) VALUES (?, ?, ?, ?)", (ahora_str, usuario, accion, detalle))
 
 
@@ -153,10 +180,21 @@ def leer_archivo_nube(nombre):
 def borrar_registro(id_reg):
     ejecutar_turso_http("UPDATE contabilidad SET eliminado = 1 WHERE id = ?", (id_reg,))
 
+def restaurar_registro(id_reg):
+    ejecutar_turso_http("UPDATE contabilidad SET eliminado = 0 WHERE id = ?", (int(id_reg),))
+
+def borrar_definitivo(id_reg):
+    _, rows = ejecutar_turso_http("SELECT comprobante FROM contabilidad WHERE id = ?", (int(id_reg),))
+    ejecutar_turso_http("DELETE FROM contabilidad WHERE id = ?", (int(id_reg),))
+    if rows and rows[0][0]:
+        _, refs = ejecutar_turso_http("SELECT COUNT(*) FROM contabilidad WHERE comprobante = ?", (rows[0][0],))
+        if not refs or int(refs[0][0]) == 0:
+            ejecutar_turso_http("DELETE FROM archivos_nube WHERE nombre = ?", (rows[0][0],))
+
 def generar_backup_zip():
     buf = io.BytesIO()
     excel_buf = io.BytesIO()
-    tablas = ["contabilidad", "partidas_personalizadas", "saldos_iniciales", "presupuestos", "config_sistema", "traspasos_internos"]
+    tablas = ["contabilidad", "partidas_personalizadas", "saldos_iniciales", "presupuestos", "config_sistema", "traspasos_internos", "auditoria"]
     respaldo = {}
     with pd.ExcelWriter(excel_buf, engine="openpyxl") as writer:
         for t in tablas:
@@ -165,35 +203,65 @@ def generar_backup_zip():
                 respaldo[t] = {"cols": cols, "rows": rows}
                 pd.DataFrame(rows, columns=cols).to_excel(writer, sheet_name=t[:31], index=False)
             except Exception as e:
-                respaldo[t] = {"cols": [], "rows": [], "error": str(e)}
+                raise RuntimeError(f"No se pudo leer la tabla {t}; copia cancelada para no generar un respaldo incompleto") from e
     _, archivos = ejecutar_turso_http("SELECT nombre, datos_b64 FROM archivos_nube")
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        manifiesto = {"version": 2, "generado_en": ahora_madrid().isoformat(timespec="seconds"), "zona_horaria": "Europe/Madrid", "tablas": {t: len(respaldo[t]["rows"]) for t in tablas}, "archivos": len(archivos)}
+        zf.writestr("manifiesto.json", json.dumps(manifiesto, ensure_ascii=False, indent=2))
         zf.writestr("datos_hermandad.json", json.dumps(respaldo, ensure_ascii=False, indent=2))
         zf.writestr("Contabilidad_Completa_Desamparados.xlsx", excel_buf.getvalue())
-        for nom, b64 in archivos:
+        usados = set()
+        for i, (nom, b64) in enumerate(archivos, 1):
             if nom and b64:
-                zf.writestr(f"tickets/{nom}", base64.b64decode(b64))
+                seguro = re.sub(r"[^A-Za-z0-9._-]+", "_", str(nom).replace("\\", "/").split("/")[-1]) or f"archivo_{i}"
+                if seguro in usados:
+                    seguro = f"{i}_{seguro}"
+                usados.add(seguro)
+                zf.writestr(f"tickets/{seguro}", base64.b64decode(b64))
     buf.seek(0)
     return buf
 
 def restaurar_backup_zip(archivo_zip):
+    tablas_permitidas = {
+        "contabilidad": {"id","fecha","tipo","origen_destino","partida","proveedor","num_factura","concepto","forma_pago","importe","comprobante","eliminado","pendiente"},
+        "partidas_personalizadas": {"id","tipo","nombre"},
+        "saldos_iniciales": {"id","caja_inicio","banco_inicio"},
+        "presupuestos": {"partida","tipo","importe_presupuestado"},
+        "config_sistema": {"clave","valor"},
+        "traspasos_internos": {"id","fecha","origen","destino","importe","concepto"},
+        "auditoria": {"id","fecha_hora","usuario","accion","detalle"},
+    }
     with zipfile.ZipFile(archivo_zip, "r") as zf:
         respaldo = json.loads(zf.read("datos_hermandad.json").decode("utf-8"))
-        for t in ["contabilidad", "partidas_personalizadas", "saldos_iniciales", "presupuestos", "config_sistema", "traspasos_internos", "archivos_nube"]:
+        if not isinstance(respaldo, dict):
+            raise ValueError("El archivo de copia no tiene el formato esperado")
+        # Validación completa ANTES de borrar ningún dato.
+        for t, contenido in respaldo.items():
+            if t not in tablas_permitidas:
+                raise ValueError(f"Tabla no permitida en la copia: {t}")
+            if not isinstance(contenido, dict) or contenido.get("error"):
+                raise ValueError(f"La copia contiene un error en la tabla {t}")
+            cols = contenido.get("cols", [])
+            rows = contenido.get("rows", [])
+            if not cols or not set(cols).issubset(tablas_permitidas[t]):
+                raise ValueError(f"Columnas no permitidas en la tabla {t}")
+            if any(not isinstance(fila, (list, tuple)) or len(fila) != len(cols) for fila in rows):
+                raise ValueError(f"Filas incompletas en la tabla {t}")
+        tickets = []
+        for item in zf.namelist():
+            if item.startswith("tickets/") and not item.endswith("/"):
+                nom_real = re.sub(r"[^A-Za-z0-9._-]+", "_", item.replace("tickets/", "", 1).replace("\\", "/").split("/")[-1])
+                tickets.append((nom_real, base64.b64encode(zf.read(item)).decode("utf-8")))
+        for t in list(tablas_permitidas) + ["archivos_nube"]:
             ejecutar_turso_http(f"DELETE FROM {t}")
         for t, contenido in respaldo.items():
-            if not contenido.get("rows"):
-                continue
             cols = contenido["cols"]
             placeholders = ", ".join(["?"] * len(cols))
             col_names = ", ".join(cols)
-            for fila in contenido["rows"]:
+            for fila in contenido.get("rows", []):
                 ejecutar_turso_http(f"INSERT INTO {t} ({col_names}) VALUES ({placeholders})", tuple(fila))
-        for item in zf.namelist():
-            if item.startswith("tickets/") and not item.endswith("/"):
-                nom_real = item.replace("tickets/", "", 1)
-                b64_str = base64.b64encode(zf.read(item)).decode("utf-8")
-                ejecutar_turso_http("INSERT OR REPLACE INTO archivos_nube (nombre, datos_b64) VALUES (?, ?)", (nom_real, b64_str))
+        for nom_real, b64_str in tickets:
+            ejecutar_turso_http("INSERT OR REPLACE INTO archivos_nube (nombre, datos_b64) VALUES (?, ?)", (nom_real, b64_str))
 @st.cache_data
 def obtener_escudo_b64():
     if os.path.exists("escudo.png"):
@@ -201,7 +269,8 @@ def obtener_escudo_b64():
             return base64.b64encode(f.read()).decode()
     return ""
 def obtener_partidas(tipo):
-    df_p = leer_tabla_turso(f"SELECT nombre FROM partidas_personalizadas WHERE tipo = '{tipo}' ORDER BY nombre ASC")
+    cols_p, rows_p = ejecutar_turso_http("SELECT nombre FROM partidas_personalizadas WHERE tipo = ? ORDER BY nombre ASC", (tipo,))
+    df_p = pd.DataFrame(rows_p, columns=cols_p)
     if not df_p.empty:
         return df_p['nombre'].tolist()
     if tipo == "Ingreso":
