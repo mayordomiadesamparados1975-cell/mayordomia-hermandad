@@ -486,22 +486,23 @@ with p_reg:
 
     st.markdown("---")
     with st.expander("🍻 Cierre Rápido de Ambigú 'Taskilla Sixtina' (Asiento Automático del Día)", expanded=False):
+        _tkv = st.session_state.get("form_taskilla_version", 0)
         st.caption("Introduce los totales del cuadro inferior de tu hoja de arqueo de la Taskilla Sixtina para asentarlos automáticamente en un clic.")
         ct1, ct2 = st.columns(2)
         with ct1:
-            tsk_acto = st.text_input("Acto / Día de apertura:", placeholder="Ej: Cabildo General / Ensayo Costaleros", key="tsk_acto")
-            tsk_efectivo = st.number_input("Total cobrado en EFECTIVO (€):", min_value=0.0, step=5.0, format="%.2f", key="tsk_efec")
-            tsk_tarjeta = st.number_input("Total cobrado por TARJETA / TPV (€):", min_value=0.0, step=5.0, format="%.2f", key="tsk_tarj")
+            tsk_acto = st.text_input("Acto / Día de apertura:", placeholder="Ej: Cabildo General / Ensayo Costaleros", key=f"tsk_acto_{_tkv}")
+            tsk_efectivo = st.number_input("Total cobrado en EFECTIVO (€):", min_value=0.0, step=5.0, format="%.2f", key=f"tsk_efec_{_tkv}")
+            tsk_tarjeta = st.number_input("Total cobrado por TARJETA / TPV (€):", min_value=0.0, step=5.0, format="%.2f", key=f"tsk_tarj_{_tkv}")
         with ct2:
             p_ing_disp = obtener_partidas("Ingreso")
             idx_tsk_i = next((i for i, p in enumerate(p_ing_disp) if p.startswith("IH2") or p.startswith("EH3")), 0)
-            tsk_part_ing = st.selectbox("Partida oficial para Ingresos Ambigú:", p_ing_disp, index=idx_tsk_i, key="tsk_pi")
-            tsk_gastos = st.number_input("Gastos menores pagados de caja (€) (Hielo, pan...):", min_value=0.0, step=1.0, format="%.2f", key="tsk_gas")
+            tsk_part_ing = st.selectbox("Partida oficial para Ingresos Ambigú:", p_ing_disp, index=idx_tsk_i, key=f"tsk_pi_{_tkv}")
+            tsk_gastos = st.number_input("Gastos menores pagados de caja (€) (Hielo, pan...):", min_value=0.0, step=1.0, format="%.2f", key=f"tsk_gas_{_tkv}")
             p_gas_disp = obtener_partidas("Gasto")
             idx_tsk_g = next((i for i, p in enumerate(p_gas_disp) if p.startswith("LH1") or p.startswith("SH")), 0)
-            tsk_part_gas = st.selectbox("Partida oficial para Gastos Menores:", p_gas_disp, index=idx_tsk_g, key="tsk_pg")
+            tsk_part_gas = st.selectbox("Partida oficial para Gastos Menores:", p_gas_disp, index=idx_tsk_g, key=f"tsk_pg_{_tkv}")
             
-        tsk_foto = st.file_uploader("📸 Adjuntar foto de la Hoja de Arqueo rellena (Opcional):", type=["png", "jpg", "jpeg", "pdf"], key="tsk_foto")
+        tsk_foto = st.file_uploader("📸 Adjuntar foto de la Hoja de Arqueo rellena (Opcional):", type=["png", "jpg", "jpeg", "pdf"], key=f"tsk_foto_{_tkv}")
         
         bloqueo_tsk = comprobar_bloqueo_concurrencia(quien_opera)
         if bloqueo_tsk:
@@ -532,8 +533,7 @@ with p_reg:
                     
                     conn.commit(); conn.sync()
                     registrar_auditoria(quien_opera, "CIERRE TASKILLA", f"Arqueo {desc_acto} (Efec: {float(tsk_efectivo):.2f} €, Tarj: {float(tsk_tarjeta):.2f} €, Gas: {float(tsk_gastos):.2f} €)")
-                    for _k in ("tsk_acto", "tsk_efec", "tsk_tarj", "tsk_gas", "tsk_foto"):
-                        st.session_state.pop(_k, None)
+                    st.session_state["form_taskilla_version"] = _tkv + 1
                     st.cache_data.clear()
                     st.success("¡Cierre de la Taskilla Sixtina asentado automáticamente en Caja y Banco!"); st.rerun()
 
@@ -626,6 +626,24 @@ with p_reg:
                                 errores_importacion.append(n_fila)
                         if errores_importacion:
                             st.error(f"No se ha importado nada. Revisa las filas del Excel: {errores_importacion}")
+                            st.stop()
+                        existentes_borrador = set()
+                        if not df_global.empty:
+                            for _, _r in df_global.iterrows():
+                                existentes_borrador.add((str(_r.get("Nº Factura", "")).strip(), str(_r.get("Concepto", "")).strip(), round(float(_r.get("Importe (€)", 0)), 2)))
+                        filas_sin_duplicar = []
+                        duplicadas_borrador = 0
+                        for fila in filas_validadas:
+                            clave_b = (str(fila.get("Num_Factura", "") if pd.notna(fila.get("Num_Factura")) else "").strip(), str(fila.get("Detalle", "") if pd.notna(fila.get("Detalle")) else "").strip(), round(float(str(fila.get("Importe", 0)).replace(",", ".")), 2))
+                            if clave_b in existentes_borrador:
+                                duplicadas_borrador += 1
+                            else:
+                                filas_sin_duplicar.append(fila)
+                        if duplicadas_borrador:
+                            st.warning(f"Se omitirán {duplicadas_borrador} apuntes ya registrados del borrador.")
+                        filas_validadas = filas_sin_duplicar
+                        if not filas_validadas:
+                            st.info("No hay apuntes nuevos que importar del borrador.")
                             st.stop()
                         conn = conectar_bd(); cursor = conn.cursor()
                         insertados = 0
@@ -823,6 +841,11 @@ with p_pre:
                 dif_v = (ejec_v - pres_v) if tipo_comp == "Ingreso" else (pres_v - ejec_v)
                 datos_comp.append({"Partida": part, "Presupuestado (€)": pres_v, "Ejecutado (€)": ejec_v, "Diferencia (€)": dif_v})
             
+            total_ejecutado_libro = float(df_global.loc[(df_global['Tipo'] == tipo_comp) & (df_global['Pendiente'].fillna(0).astype(int) == 0), 'Importe (€)'].sum()) if not df_global.empty else 0.0
+            diferencia_no_catalogada = round(total_ejecutado_libro - tot_e, 2)
+            if abs(diferencia_no_catalogada) >= 0.01:
+                datos_comp.append({"Partida": "OTRAS PARTIDAS NO CATALOGADAS", "Presupuestado (€)": 0.0, "Ejecutado (€)": diferencia_no_catalogada, "Diferencia (€)": diferencia_no_catalogada if tipo_comp == "Ingreso" else -diferencia_no_catalogada})
+                tot_e = total_ejecutado_libro
             df_comp = pd.DataFrame(datos_comp)
             tot_d = (tot_e - tot_p) if tipo_comp == "Ingreso" else (tot_p - tot_e)
             df_tot = pd.concat([df_comp, pd.DataFrame([{"Partida": f"TOTAL {tipo_comp.upper()}S", "Presupuestado (€)": tot_p, "Ejecutado (€)": tot_e, "Diferencia (€)": tot_d}])], ignore_index=True)
