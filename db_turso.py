@@ -268,14 +268,24 @@ def obtener_escudo_b64():
         with open("escudo.png", "rb") as f:
             return base64.b64encode(f.read()).decode()
     return ""
+GRUPOS_PALACIO = {
+    "Ingreso": {"AH", "BH", "CH", "DH", "EH", "FH", "GH", "HH", "IH"},
+    "Gasto": {"LH", "MH", "NH", "OH", "PH", "QH", "RH", "SH", "TH", "UH", "VH"},
+}
+
+def partida_vinculada_palacio(tipo, nombre):
+    texto = str(nombre or "").strip()
+    coincidencia = re.match(r"^([A-Z]{2})([0-9]*)\s*-\s*(.+)$", texto)
+    return bool(coincidencia and coincidencia.group(1) in GRUPOS_PALACIO.get(tipo, set()) and coincidencia.group(3).strip())
+
 def obtener_partidas(tipo):
     cols_p, rows_p = ejecutar_turso_http("SELECT nombre FROM partidas_personalizadas WHERE tipo = ? ORDER BY nombre ASC", (tipo,))
     df_p = pd.DataFrame(rows_p, columns=cols_p)
     if not df_p.empty:
-        return df_p['nombre'].tolist()
+        return [nombre for nombre in df_p['nombre'].tolist() if partida_vinculada_palacio(tipo, nombre)]
     if tipo == "Ingreso":
-        return ["DH1 - Cuota de Hermanos", "EH1 - Donativos y Limosnas", "IH2 - Ambigú / Convivencias"]
-    return ["AH1 - Cultos y Función Principal", "BH1 - Caridad y Obra Social", "LH1 - Mantenimiento y Suministros"]
+        return ["DH1 - Cuota de Hermanos", "EH2 - Otros donativos sin finalidad específica", "IH2 - Otros ingresos de actividades económicas"]
+    return ["TH2 - Actividades de evangelización: catequesis y cultos", "TH3 - Actividades asistenciales sociales (Bolsa de Caridad)", "QH9 - Otros suministros y conservación"]
 def generar_excel(df, agrupar=False):
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
