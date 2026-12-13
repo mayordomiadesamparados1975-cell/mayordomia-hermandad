@@ -233,6 +233,15 @@ def dibujar_tabla_traspasos(df_t):
             st.caption("No existe ningún traspaso con ese número.")
 conn = conectar_bd()
 df_global = leer_tabla_turso("SELECT id, fecha as 'Fecha', tipo as 'Tipo', origen_destino as 'Cuenta', partida as 'Partida', COALESCE(proveedor, '') as 'Proveedor', COALESCE(num_factura, '') as 'Nº Factura', concepto as 'Concepto', forma_pago as 'Forma Pago', importe as 'Importe (€)', comprobante as 'Comprobante', COALESCE(pendiente, 0) as 'Pendiente' FROM contabilidad WHERE COALESCE(eliminado, 0) = 0 ORDER BY id DESC")
+ALIAS_PARTIDAS_ANTIGUAS = {
+    "LH1 - Mantenimiento y Suministros": "QH9 - Otros suministros y conservación",
+    "AH1 - Cultos y Función Principal": "TH2 - Actividades de evangelización: catequesis y cultos",
+    "BH1 - Caridad y Obra Social": "TH3 - Actividades asistenciales sociales (Bolsa de Caridad)",
+    "EH1 - Donativos y Limosnas": "EH2 - Otros donativos sin finalidad específica",
+    "IH2 - Ambigú / Convivencias": "IH2 - Otros ingresos de actividades económicas",
+}
+if not df_global.empty:
+    df_global['Partida'] = df_global['Partida'].replace(ALIAS_PARTIDAS_ANTIGUAS)
 cursor = conn.cursor(); cursor.execute("SELECT caja_inicio, banco_inicio FROM saldos_iniciales WHERE id = 1"); s_ini = cursor.fetchone()
 if s_ini:
     caja_ini, banco_ini = s_ini
@@ -618,14 +627,15 @@ with p_reg:
                                 imp_tmp = float(str(fila.get("Importe", 0)).replace(",", "."))
                                 tipo_tmp = str(fila.get("Tipo (Ingreso/Gasto)", "")).strip().capitalize()
                                 cuenta_tmp = str(fila.get("Cuenta (Caja/Banco)", "")).strip().capitalize()
-                                if imp_tmp <= 0 or tipo_tmp not in ("Ingreso", "Gasto") or cuenta_tmp not in ("Caja", "Banco"):
+                                partida_tmp = str(fila.get("Partida", "")).strip()
+                                if imp_tmp <= 0 or tipo_tmp not in ("Ingreso", "Gasto") or cuenta_tmp not in ("Caja", "Banco") or partida_tmp not in obtener_partidas(tipo_tmp):
                                     errores_importacion.append(n_fila)
                                 else:
                                     filas_validadas.append(fila)
                             except Exception:
                                 errores_importacion.append(n_fila)
                         if errores_importacion:
-                            st.error(f"No se ha importado nada. Revisa las filas del Excel: {errores_importacion}")
+                            st.error(f"No se ha importado nada. Revisa las filas del Excel (importe, tipo, cuenta y partida vinculada a Palacio): {errores_importacion}")
                             st.stop()
                         existentes_borrador = set()
                         if not df_global.empty:
@@ -841,11 +851,6 @@ with p_pre:
                 dif_v = (ejec_v - pres_v) if tipo_comp == "Ingreso" else (pres_v - ejec_v)
                 datos_comp.append({"Partida": part, "Presupuestado (€)": pres_v, "Ejecutado (€)": ejec_v, "Diferencia (€)": dif_v})
             
-            total_ejecutado_libro = float(df_global.loc[(df_global['Tipo'] == tipo_comp) & (df_global['Pendiente'].fillna(0).astype(int) == 0), 'Importe (€)'].sum()) if not df_global.empty else 0.0
-            diferencia_no_catalogada = round(total_ejecutado_libro - tot_e, 2)
-            if abs(diferencia_no_catalogada) >= 0.01:
-                datos_comp.append({"Partida": "OTRAS PARTIDAS NO CATALOGADAS", "Presupuestado (€)": 0.0, "Ejecutado (€)": diferencia_no_catalogada, "Diferencia (€)": diferencia_no_catalogada if tipo_comp == "Ingreso" else -diferencia_no_catalogada})
-                tot_e = total_ejecutado_libro
             df_comp = pd.DataFrame(datos_comp)
             tot_d = (tot_e - tot_p) if tipo_comp == "Ingreso" else (tot_p - tot_e)
             df_tot = pd.concat([df_comp, pd.DataFrame([{"Partida": f"TOTAL {tipo_comp.upper()}S", "Presupuestado (€)": tot_p, "Ejecutado (€)": tot_e, "Diferencia (€)": tot_d}])], ignore_index=True)
@@ -1030,19 +1035,32 @@ with p_con:
                     st.cache_data.clear()
                     st.success(f"Se han eliminado {borradas} partidas antiguas."); st.rerun()
         c_tipo = st.selectbox("Asociar nueva partida a:", ["Ingreso", "Gasto"], key="new_part_tipo")
-        c_nombre = st.text_input("Nombre de la nueva partida:", placeholder="Ej: DH1 - Cuota de Hermanos")
+        grupos_palacio = sorted(GRUPOS_PALACIO[c_tipo])
+        c_grupo = st.selectbox("Partida de Palacio a la que se vincula (obligatorio):", grupos_palacio, key="new_part_grupo")
+        c_detalle = st.text_input("Detalle de la nueva subpartida:", placeholder="Ej: Cuota extraordinaria de hermanos")
         if st.button("Guardar Nueva Partida", use_container_width=True,disabled=es_solo_lectura):
-            if not c_nombre.strip():
-                st.error("Escriba el nombre de la partida.")
+            detalle_limpio = re.sub(r"^[A-Z]{2}[0-9]*\s*-\s*", "", c_detalle.strip())
+            if not detalle_limpio:
+                st.error("Escriba el detalle de la partida y elija su grupo de Palacio.")
             else:
-                try:
-                    conn = conectar_bd(); cur = conn.cursor()
-                    cur.execute("INSERT INTO partidas_personalizadas (tipo, nombre) VALUES (?, ?)", (c_tipo, c_nombre.strip()))
-                    conn.commit(); conn.sync()
-                    st.cache_data.clear()
-                    st.success("Partida añadida."); st.rerun()
-                except:
-                    st.error("Este concepto ya existe.")
+                existentes_grupo = [nombre for nombre in obtener_partidas(c_tipo) if nombre.startswith(c_grupo)]
+                numeros = []
+                for nombre_existente in existentes_grupo:
+                    m_num = re.match(r"^[A-Z]{2}([0-9]+)\s*-", nombre_existente)
+                    if m_num:
+                        numeros.append(int(m_num.group(1)))
+                c_nombre = f"{c_grupo}{max(numeros, default=0) + 1} - {detalle_limpio}"
+                if not partida_vinculada_palacio(c_tipo, c_nombre):
+                    st.error("La partida debe estar vinculada a un grupo oficial de Palacio.")
+                else:
+                    try:
+                        conn = conectar_bd(); cur = conn.cursor()
+                        cur.execute("INSERT INTO partidas_personalizadas (tipo, nombre) VALUES (?, ?)", (c_tipo, c_nombre))
+                        conn.commit(); conn.sync()
+                        st.cache_data.clear()
+                        st.success(f"Partida añadida y vinculada a Palacio: {c_nombre}"); st.rerun()
+                    except:
+                        st.error("Este concepto ya existe.")
         st.markdown("---")
         st.markdown("**📋 Gestionar Todos los Conceptos (Predeterminados y Nuevos)**")
         df_p = leer_tabla_turso("SELECT id, tipo, nombre FROM partidas_personalizadas ORDER BY tipo, nombre")
@@ -1059,7 +1077,9 @@ with p_con:
                             with st.popover("✏️", use_container_width=True):
                                 nuevo_nom = st.text_input("Nuevo nombre:", value=pnom, key=f"ed_p_{pid}")
                                 if st.button("Guardar", key=f"sv_p_{pid}", use_container_width=True, disabled=es_solo_lectura):
-                                    if nuevo_nom.strip() and nuevo_nom.strip() != pnom:
+                                    if nuevo_nom.strip() and not partida_vinculada_palacio(ptipo, nuevo_nom.strip()):
+                                        st.error("La partida debe mantener un código vinculado a Palacio, por ejemplo DH1 - Cuota de Hermanos.")
+                                    elif nuevo_nom.strip() and nuevo_nom.strip() != pnom:
                                         try:
                                             conn = conectar_bd(); cur = conn.cursor()
                                             cur.execute("UPDATE partidas_personalizadas SET nombre = ? WHERE id = ?", (nuevo_nom.strip(), pid))
@@ -1071,10 +1091,15 @@ with p_con:
                                             st.error("Ya existe un concepto con ese nombre.")
                         with cp3:
                             if st.button("❌", key=f"dl_p_{pid}", use_container_width=True, disabled=es_solo_lectura):
-                                conn = conectar_bd(); cur = conn.cursor()
-                                cur.execute("DELETE FROM partidas_personalizadas WHERE id = ?", (pid,))
-                                conn.commit(); conn.sync()
-                                st.cache_data.clear(); st.rerun()
+                                df_uso = leer_tabla_turso("SELECT COUNT(*) AS total FROM contabilidad WHERE partida = ? AND tipo = ?", (pnom, ptipo))
+                                usos = int(df_uso.iloc[0].get('total', 0)) if not df_uso.empty else 0
+                                if usos:
+                                    st.error(f"No se puede borrar: esta partida tiene {usos} movimientos. Reasígnalos antes a otra partida de Palacio.")
+                                else:
+                                    conn = conectar_bd(); cur = conn.cursor()
+                                    cur.execute("DELETE FROM partidas_personalizadas WHERE id = ?", (pid,))
+                                    conn.commit(); conn.sync()
+                                    st.cache_data.clear(); st.rerun()
         st.divider()
         with st.expander("🛡️ Registro de Auditoría y Trazabilidad (Control Fiscal)", expanded=False):
             df_aud = leer_tabla_turso("SELECT fecha_hora AS 'Fecha y Hora', usuario AS 'Cargo', accion AS 'Acción', detalle AS 'Detalle' FROM auditoria ORDER BY id DESC LIMIT 100")
