@@ -207,7 +207,7 @@ def dibujar_tabla_traspasos(df_t):
             ed_t_ori = ct1.selectbox("Origen (Sale de):", ["Caja", "Banco"], index=0 if rt.get('origen') == "Caja" else 1, key=f"et_ori_{id_t_ed}")
             ed_t_des = "Banco" if ed_t_ori == "Caja" else "Caja"
             ct1.markdown(f"➡️ **Destino (Entra en):** `{ed_t_des}`")
-            ed_t_imp = ct2.number_input("Importe (€):", value=float(rt.get('importe')), min_value=0.01, step=10.0, format="%.2f", key=f"et_imp_{id_t_ed}")
+            ed_t_imp = ct2.number_input("Importe (€):", value=float(rt.get('importe')), step=10.0, format="%.2f", key=f"et_imp_{id_t_ed}")
             ed_t_con = ct2.text_input("Motivo / Concepto:", value=str(rt.get('concepto')), key=f"et_con_{id_t_ed}")
 
             b_t1, b_t2 = st.columns(2)
@@ -309,7 +309,7 @@ if modo_movil:
     m_proveedor = st.text_input("Proveedor / Hermano (Opcional):", placeholder="Ej: Cerería Bellido / Manuel García", key="m_prov")
     m_factura = st.text_input("Nº Ticket / Factura (Opcional):", placeholder="Ej: F-2026/104", key="m_fac")
     m_concepto = st.text_input("Detalle (¿Qué o quién?):", placeholder="Ej: Compra de cera / Limosna", key="m_con")
-    m_importe = st.number_input("Importe (€):", min_value=0.01, step=1.0, format="%.2f", key="m_imp")
+    m_importe = st.number_input("Importe (€):", value=0.0, step=1.0, format="%.2f", key="m_imp")
     m_foto = st.file_uploader("📸 Hacer Foto al Ticket / Recibo:", type=["png", "jpg", "jpeg", "pdf"], key="m_foto")
 
     bloqueo_movil = comprobar_bloqueo_concurrencia(st.session_state.get("usr_activo", "Usuario"))
@@ -455,7 +455,7 @@ with p_reg:
         with c_sub1:
             num_factura = st.text_input("Nº Ticket / Factura:", placeholder="Ej: FAC-2026/089", key=f"reg_factura_{_fv}")
         with c_sub2:
-            importe = st.number_input("Importe (€):", min_value=0.01, step=5.0, format="%.2f", key=f"reg_importe_{_fv}")
+            importe = st.number_input("Importe (€):", value=0.0, step=5.0, format="%.2f", key=f"reg_importe_{_fv}")
         es_pendiente = st.checkbox("⏳ Marcar como OPERACIÓN PENDIENTE (No altera el saldo todavía)", value=False, key=f"reg_pendiente_{_fv}")
 
     up_file = st.file_uploader("📷 Adjuntar foto del Ticket o Recibo (Opcional):", type=["png", "jpg", "jpeg", "pdf"], key=f"reg_file_{_fv}")
@@ -550,11 +550,12 @@ with p_reg:
     st.markdown("---")
     with st.expander("🔄 Registrar Traspaso Interno de Fondos (Mover dinero de Caja a Banco o viceversa)", expanded=False):
         st.caption("Esta acción traspasa dinero real entre tus cuentas de tesorería, manteniendo los informes del Cabildo limpios de falsos ingresos o gastos.")
-        t_origen = st.radio("Cuenta de ORIGEN (De dónde sale el dinero):", ["Caja", "Banco"], horizontal=True, key="t_ori")
+        _tv = st.session_state.get("form_traspaso_version", 0)
+        t_origen = st.radio("Cuenta de ORIGEN (De dónde sale el dinero):", ["Caja", "Banco"], horizontal=True, key=f"t_ori_{_tv}")
         t_destino = "Banco" if t_origen == "Caja" else "Caja"
         st.markdown(f"➡️ **Cuenta de DESTINO (A dónde entra el dinero):** `{t_destino}`")
-        t_importe = st.number_input("Cantidad a traspasar (€):", min_value=0.01, step=10.0, format="%.2f", key="t_imp")
-        t_concepto = st.text_input("Motivo o nota del traspaso:", value="Traspaso interno de fondos para necesidades de caja", key="t_con")
+        t_importe = st.number_input("Cantidad a traspasar (€):", value=0.0, step=10.0, format="%.2f", key=f"t_imp_{_tv}")
+        t_concepto = st.text_input("Motivo o nota del traspaso:", value="Traspaso interno de fondos para necesidades de caja", key=f"t_con_{_tv}")
 
         bloqueo_traspaso = comprobar_bloqueo_concurrencia(quien_opera)
         if bloqueo_traspaso:
@@ -570,7 +571,7 @@ with p_reg:
                 cur.execute("INSERT INTO traspasos_internos (fecha, origen, destino, importe, concepto) VALUES (?, ?, ?, ?, ?)", (ahora_madrid().strftime("%Y-%m-%d %H:%M"), t_origen, t_destino, t_importe, t_concepto.strip()))
                 conn.commit(); conn.sync()
                 registrar_auditoria(quien_opera, "NUEVO TRASPASO", f"{t_origen} → {t_destino}: {float(t_importe):.2f} € ({t_concepto.strip()[:60]})")
-                st.session_state.pop("t_imp", None)
+                st.session_state["form_traspaso_version"] = _tv + 1
                 st.cache_data.clear()
                 st.success("¡Traspaso interno asentado en las cuentas!"); st.rerun()
     st.markdown("---")
@@ -693,7 +694,7 @@ with p_fil:
                 ed_pag = c_ed2.selectbox("Forma de Pago:", opciones_pago, index=idx_pago, key=f"cef_pag_{id_a_editar}")
                 ed_fac = c_ed2.text_input("Nº Ticket / Factura:", value=str(r_edit.get('Nº Factura', '')), key=f"cef_fac_{id_a_editar}")
                 ed_con = c_ed2.text_input("Concepto:", value=str(r_edit.get('Concepto')), key=f"cef_con_{id_a_editar}")
-                ed_imp = c_ed2.number_input("Importe (€):", value=float(r_edit.get('Importe (€)')), min_value=0.01, step=1.0, key=f"cef_imp_{id_a_editar}")
+                ed_imp = c_ed2.number_input("Importe (€):", value=float(r_edit.get('Importe (€)')), step=1.0, key=f"cef_imp_{id_a_editar}")
                 ed_file = st.file_uploader("📷 Añadir o Cambiar Foto del Ticket/Recibo:", type=["png", "jpg", "jpeg", "pdf"], key=f"cef_file_{id_a_editar}")
 
                 if st.button("💾 GUARDAR CAMBIOS EN EL ASIENTO", use_container_width=True, disabled=es_solo_lectura, key=f"cef_btn_save_{id_a_editar}"):
