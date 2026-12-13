@@ -1,5 +1,7 @@
 import streamlit as st, requests, pandas as pd, io, os, zipfile, base64, json
 from datetime import datetime, date
+from zoneinfo import ZoneInfo
+import html, hmac, uuid
 from operator import itemgetter
 from reportlab.lib.pagesizes import letter, landscape
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table as RLTable, TableStyle, Image as RLImage, PageBreak
@@ -7,6 +9,21 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 from db_turso import *
 from generadores_pdf import *
+
+ZONA_MADRID = ZoneInfo("Europe/Madrid")
+
+def ahora_madrid():
+    return datetime.now(ZONA_MADRID).replace(tzinfo=None)
+
+def importe_valido(valor):
+    try:
+        return float(valor) > 0
+    except Exception:
+        return False
+
+def nombre_archivo_seguro(nombre_original):
+    limpio = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(nombre_original).replace("\\", "/").split("/")[-1])
+    return f"{ahora_madrid().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}_{limpio}"
 
 st.set_page_config(page_title="Hermandad de Ntra. Sra. de los Desamparados", page_icon="escudo.png", layout="wide")
 if os.path.exists("escudo.png"):
@@ -34,14 +51,14 @@ if not st.session_state.autenticado:
         cargo_sel = st.selectbox("Seleccione su Cargo en Junta:", cargos_mayordomia + cargos_consulta)
         clave = st.text_input("Contraseña de acceso:", type="password")
         if st.button("Entrar", use_container_width=True):
-            pass_may = st.secrets.get("password_hermandad", "Desamparados2026")
-            pass_con = st.secrets.get("password_consulta", "ConsultaJunta1975")
-            if cargo_sel in cargos_mayordomia and clave == pass_may:
+            pass_may = st.secrets.get("password_hermandad", "")
+            pass_con = st.secrets.get("password_consulta", "")
+            if cargo_sel in cargos_mayordomia and bool(pass_may) and hmac.compare_digest(clave, pass_may):
                 st.session_state.autenticado = True
                 st.session_state.rol_usuario = cargo_sel
                 st.session_state.solo_lectura = False
                 st.rerun()
-            elif cargo_sel in cargos_consulta and clave == pass_con:
+            elif cargo_sel in cargos_consulta and bool(pass_con) and hmac.compare_digest(clave, pass_con):
                 st.session_state.autenticado = True
                 st.session_state.rol_usuario = cargo_sel
                 st.session_state.solo_lectura = True
@@ -60,15 +77,20 @@ if es_solo_lectura:
 def mostrar_panel_respaldos(df_global):
     st.markdown("---")
     st.markdown("**🛡️ Copias de Seguridad y Restauración**")
-    st.download_button(label="📦 DESCARGAR BACKUP INTEGRAL (.ZIP CON TICKETS)", data=generar_backup_zip(), file_name=f"Backup_Integral_Desamparados_{datetime.now().strftime('%Y%m%d_%H%M')}.zip", mime="application/zip", use_container_width=True)
-    st.download_button(label="📊 Exportar Solo Movimientos (.XLSX)", data=generar_excel(df_global), file_name=f"Movimientos_Mayordomia_{datetime.now().strftime('%Y%m%d')}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
+    if es_solo_lectura:
+        st.caption("La copia integral y la restauración solo están disponibles para Mayordomía.")
+    else:
+        st.download_button(label="📦 DESCARGAR BACKUP INTEGRAL (.ZIP CON TICKETS)", data=generar_backup_zip(), file_name=f"Backup_Integral_Desamparados_{ahora_madrid().strftime('%Y%m%d_%H%M')}.zip", mime="application/zip", use_container_width=True)
+    st.download_button(label="📊 Exportar Solo Movimientos (.XLSX)", data=generar_excel(df_global), file_name=f"Movimientos_Mayordomia_{ahora_madrid().strftime('%Y%m%d')}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
     with st.expander("⏪ Restaurar Base de Datos desde Backup (.ZIP)", expanded=False):
         st.warning("⚠️ Atención: Al restaurar un archivo .ZIP se reemplazarán todos los datos actuales por los de la copia.")
-        zip_subido = st.file_uploader("Selecciona el archivo Backup_Integral (.zip):", type=["zip"], key="up_zip_restore")
+        zip_subido = st.file_uploader("Selecciona el archivo Backup_Integral (.zip):", type=["zip"], key="up_zip_restore", disabled=es_solo_lectura)
         if zip_subido is not None:
-            if st.button("🔄 CONFIRMAR Y RESTAURAR AHORA", use_container_width=True, disabled=es_solo_lectura):
+            confirma_restore = st.text_input("Escribe RESTAURAR para confirmar que se reemplazarán los datos actuales:", key="confirma_restore")
+            if st.button("🔄 CONFIRMAR Y RESTAURAR AHORA", use_container_width=True, disabled=es_solo_lectura or confirma_restore.strip().upper() != "RESTAURAR"):
                 try:
                     restaurar_backup_zip(zip_subido)
+                    registrar_auditoria(quien_opera, "RESTAURACIÓN COPIA", "Base de datos restaurada desde copia ZIP")
                     st.success("¡Base de datos y tickets restaurados correctamente!"); st.rerun()
                 except Exception as e:
                     st.error(f"Error al restaurar el backup: {e}")
@@ -81,12 +103,19 @@ def mostrar_panel_respaldos(df_global):
             for _, rp in df_pap.iterrows():
                 pid_b = rp.get("id")
                 with st.container(border=True):
-                    st.markdown(f"**#{pid_b}** | {rp.get('partida')} — {rp.get('concepto')} (**{float(rp.get('importe')):,.2f} €**)<br/><small style='color:gray;'>{rp.get('fecha')} | {rp.get('origen_destino')}</small>", unsafe_allow_html=True)
+                    st.markdown(f"**#{pid_b}** | {html.escape(str(rp.get('partida')))} — {html.escape(str(rp.get('concepto')))} (**{float(rp.get('importe')):,.2f} €**)<br/><small style='color:gray;'>{html.escape(str(rp.get('fecha')))} | {html.escape(str(rp.get('origen_destino')))}</small>", unsafe_allow_html=True)
                     b_res, b_del = st.columns(2)
-                    if b_res.button("♻️ Restaurar", key=f"rest_{pid_b}", use_container_width=True):
-                        restaurar_registro(pid_b); st.rerun()
-                    if b_del.button("🔥 Borrar Definitivo", key=f"pdel_{pid_b}", use_container_width=True):
-                        borrar_definitivo(pid_b); st.rerun()
+                    if b_res.button("♻️ Restaurar", key=f"rest_{pid_b}", use_container_width=True, disabled=es_solo_lectura):
+                        restaurar_registro(pid_b); registrar_auditoria(quien_opera, "RESTAURAR ASIENTO", f"Restaurado asiento #{pid_b} desde papelera"); st.rerun()
+                    if b_del.button("🔥 Borrar Definitivo", key=f"pdel_{pid_b}", use_container_width=True, disabled=es_solo_lectura):
+                        st.session_state["confirmar_borrado_definitivo"] = pid_b
+                    if st.session_state.get("confirmar_borrado_definitivo") == pid_b and not es_solo_lectura:
+                        st.warning(f"¿Seguro que quieres borrar definitivamente el asiento #{pid_b}? No se podrá recuperar.")
+                        bc1, bc2 = st.columns(2)
+                        if bc1.button("Sí, borrar definitivamente", key=f"pdel_ok_{pid_b}", use_container_width=True):
+                            borrar_definitivo(pid_b); registrar_auditoria(quien_opera, "BORRADO DEFINITIVO", f"Borrado definitivo asiento #{pid_b}"); st.session_state.pop("confirmar_borrado_definitivo", None); st.rerun()
+                        if bc2.button("Cancelar", key=f"pdel_no_{pid_b}", use_container_width=True):
+                            st.session_state.pop("confirmar_borrado_definitivo", None); st.rerun()
 
 def dibujar_tabla_movimientos(df_f):
     total_regs = len(df_f)
@@ -112,9 +141,9 @@ def dibujar_tabla_movimientos(df_f):
             ca, cb, cc, cd = st.columns((0.6, 4.4, 1.5, 2.5))
             ca.markdown(f"**#{r_id}**")
             txt_p = " <span style='color:#d97706; font-weight:bold; font-size:11px; background:#fef3c7; padding:2px 6px; border-radius:3px;'>⏳ PENDIENTE</span>" if es_pend == 1 else ""
-            txt_prov = f" <span style='color:#800020; font-weight:bold;'>[{r_prov}]</span>" if r_prov else ""
-            txt_fac = f" <span style='color:#4b5563; font-size:11.5px; background:#f3f4f6; padding:1px 5px; border-radius:3px;'>Doc: {r_fac}</span>" if r_fac else ""
-            cb.markdown(f"**{r_par}**{txt_prov}{txt_fac} - {r_con}{txt_p}<br/><small style='color:gray;'>{r_fec} | {r_pag} ({r_cue})</small>", unsafe_allow_html=True)
+            txt_prov = f" <span style='color:#800020; font-weight:bold;'>[{html.escape(r_prov)}]</span>" if r_prov else ""
+            txt_fac = f" <span style='color:#4b5563; font-size:11.5px; background:#f3f4f6; padding:1px 5px; border-radius:3px;'>Doc: {html.escape(r_fac)}</span>" if r_fac else ""
+            cb.markdown(f"**{html.escape(str(r_par))}**{txt_prov}{txt_fac} - {html.escape(str(r_con))}{txt_p}<br/><small style='color:gray;'>{html.escape(str(r_fec))} | {html.escape(str(r_pag))} ({html.escape(str(r_cue))})</small>", unsafe_allow_html=True)
             c_val = "green" if r_tipo == 'Ingreso' else "red"
             cc.markdown(f"<h4 style='color:{c_val}; margin:0;'>{r_imp:,.2f} €</h4>", unsafe_allow_html=True)
             
@@ -125,8 +154,9 @@ def dibujar_tabla_movimientos(df_f):
                 cd.download_button(label="⬇️ Descargar PDF Listo", data=st.session_state[f"pdf_listo_{r_id}"], file_name=f"Justificante_{r_id}.pdf", mime="application/pdf", key=f"dl_pdf_{r_id}", use_container_width=True)
             
             if es_pend == 1:
-                if cd.button("🟢 Marcar como Pagado/Cobrado", key=f"liq_{r_id}", use_container_width=True):
-                    ejecutar_turso_http(f"UPDATE contabilidad SET pendiente = 0 WHERE id = {r_id}")
+                if cd.button("🟢 Marcar como Pagado/Cobrado", key=f"liq_{r_id}", use_container_width=True, disabled=es_solo_lectura):
+                    ejecutar_turso_http("UPDATE contabilidad SET pendiente = 0 WHERE id = ?", (int(r_id),))
+                    registrar_auditoria(quien_opera, "MARCAR PAGADO/COBRADO", f"Asiento #{r_id} marcado pagado/cobrado ({r_imp:.2f} €)")
                     st.cache_data.clear()
                     st.rerun()
             elif r_com:
@@ -136,10 +166,17 @@ def dibujar_tabla_movimientos(df_f):
                     cd.download_button(label="⬇️ Descargar Ticket", data=st.session_state[f"img_lista_{r_id}"], file_name=r_com, key=f"dl_img_{r_id}", use_container_width=True)
             
             if cd.button("❌ Eliminar Asiento", key=f"del_{r_id}", disabled=es_solo_lectura, use_container_width=True):
-                borrar_registro(r_id)
-                registrar_auditoria(quien_opera, "BORRADO ASIENTO", f"Eliminado asiento #{r_id} ({r_par}: {r_imp:.2f}€)")
-                st.cache_data.clear()
-                st.rerun()
+                st.session_state["confirmar_eliminar_asiento"] = r_id
+            if st.session_state.get("confirmar_eliminar_asiento") == r_id and not es_solo_lectura:
+                cd.warning(f"¿Enviar el asiento #{r_id} a la papelera?")
+                ce1, ce2 = cd.columns(2)
+                if ce1.button("Sí, a la papelera", key=f"del_ok_{r_id}", use_container_width=True):
+                    borrar_registro(r_id)
+                    registrar_auditoria(quien_opera, "BORRADO ASIENTO", f"Eliminado asiento #{r_id} ({r_par}: {r_imp:.2f}€)")
+                    st.session_state.pop("confirmar_eliminar_asiento", None)
+                    st.cache_data.clear(); st.rerun()
+                if ce2.button("Cancelar", key=f"del_no_{r_id}", use_container_width=True):
+                    st.session_state.pop("confirmar_eliminar_asiento", None); st.rerun()
 def dibujar_tabla_traspasos(df_t):
     if df_t.empty:
         st.caption("No se han registrado traspasos internos de fondos en este ejercicio.")
@@ -155,7 +192,7 @@ def dibujar_tabla_traspasos(df_t):
         with st.container(border=True):
             cx, cy, cz = st.columns((1.2, 5.8, 3.0))
             cx.markdown(f"**🔄 #{t_id}**")
-            cy.markdown(f"**Traspaso de Fondos:** {t_con}<br/><small style='color:gray;'>{t_fec} | Origen: <b>{t_ori}</b> &rarr; Destino: <b>{t_des}</b></small>", unsafe_allow_html=True)
+            cy.markdown(f"**Traspaso de Fondos:** {html.escape(str(t_con))}<br/><small style='color:gray;'>{html.escape(str(t_fec))} | Origen: <b>{html.escape(str(t_ori))}</b> &rarr; Destino: <b>{html.escape(str(t_des))}</b></small>", unsafe_allow_html=True)
             cz.markdown(f"<h4 style='color:#b45309; margin:0; text-align:right;'>{t_imp:,.2f} €</h4>", unsafe_allow_html=True)
 
     st.markdown("---")
@@ -174,16 +211,28 @@ def dibujar_tabla_traspasos(df_t):
             ed_t_con = ct2.text_input("Motivo / Concepto:", value=str(rt.get('concepto')), key=f"et_con_{id_t_ed}")
 
             b_t1, b_t2 = st.columns(2)
-            if b_t1.button("💾 Guardar Cambios del Traspaso", use_container_width=True, key=f"btn_sv_trasp_{id_t_ed}"):
-                ejecutar_turso_http("UPDATE traspasos_internos SET fecha=?, origen=?, destino=?, importe=?, concepto=? WHERE id=?", (ed_t_fec, ed_t_ori, ed_t_des, ed_t_imp, ed_t_con.strip(), id_t_ed))
-                st.success("Traspaso actualizado."); st.rerun()
-            if b_t2.button("🗑️ Eliminar Traspaso", use_container_width=True, key=f"btn_dl_trasp_{id_t_ed}"):
-                ejecutar_turso_http("DELETE FROM traspasos_internos WHERE id=?", (id_t_ed,))
-                st.success("Traspaso eliminado."); st.rerun()
+            if b_t1.button("💾 Guardar Cambios del Traspaso", use_container_width=True, key=f"btn_sv_trasp_{id_t_ed}", disabled=es_solo_lectura):
+                if not importe_valido(ed_t_imp) or not ed_t_con.strip():
+                    st.error("El importe debe ser mayor que cero y el concepto no puede estar vacío.")
+                else:
+                    ejecutar_turso_http("UPDATE traspasos_internos SET fecha=?, origen=?, destino=?, importe=?, concepto=? WHERE id=?", (ed_t_fec, ed_t_ori, ed_t_des, float(ed_t_imp), ed_t_con.strip(), id_t_ed))
+                    registrar_auditoria(quien_opera, "EDITAR TRASPASO", f"Traspaso #{id_t_ed}: {float(rt.get('importe')):.2f} € → {float(ed_t_imp):.2f} €")
+                    st.success("Traspaso actualizado."); st.rerun()
+            if b_t2.button("🗑️ Eliminar Traspaso", use_container_width=True, key=f"btn_dl_trasp_{id_t_ed}", disabled=es_solo_lectura):
+                st.session_state["confirmar_eliminar_traspaso"] = id_t_ed
+            if st.session_state.get("confirmar_eliminar_traspaso") == id_t_ed and not es_solo_lectura:
+                st.warning(f"¿Seguro que quieres eliminar el traspaso #{id_t_ed}?")
+                ctb1, ctb2 = st.columns(2)
+                if ctb1.button("Sí, eliminar traspaso", key=f"btn_dl_trasp_ok_{id_t_ed}", use_container_width=True):
+                    ejecutar_turso_http("DELETE FROM traspasos_internos WHERE id=?", (id_t_ed,))
+                    registrar_auditoria(quien_opera, "ELIMINAR TRASPASO", f"Eliminado traspaso #{id_t_ed} ({float(rt.get('importe')):.2f} €)")
+                    st.session_state.pop("confirmar_eliminar_traspaso", None); st.success("Traspaso eliminado."); st.rerun()
+                if ctb2.button("Cancelar", key=f"btn_dl_trasp_no_{id_t_ed}", use_container_width=True):
+                    st.session_state.pop("confirmar_eliminar_traspaso", None); st.rerun()
         else:
             st.caption("No existe ningún traspaso con ese número.")
 conn = conectar_bd()
-df_global = leer_tabla_turso("SELECT id, fecha as 'Fecha', tipo as 'Tipo', origen_destino as 'Cuenta', partida as 'Partida', COALESCE(proveedor, '') as 'Proveedor', concepto as 'Concepto', forma_pago as 'Forma Pago', importe as 'Importe (€)', comprobante as 'Comprobante', COALESCE(pendiente, 0) as 'Pendiente' FROM contabilidad WHERE COALESCE(eliminado, 0) = 0 ORDER BY id DESC")
+df_global = leer_tabla_turso("SELECT id, fecha as 'Fecha', tipo as 'Tipo', origen_destino as 'Cuenta', partida as 'Partida', COALESCE(proveedor, '') as 'Proveedor', COALESCE(num_factura, '') as 'Nº Factura', concepto as 'Concepto', forma_pago as 'Forma Pago', importe as 'Importe (€)', comprobante as 'Comprobante', COALESCE(pendiente, 0) as 'Pendiente' FROM contabilidad WHERE COALESCE(eliminado, 0) = 0 ORDER BY id DESC")
 cursor = conn.cursor(); cursor.execute("SELECT caja_inicio, banco_inicio FROM saldos_iniciales WHERE id = 1"); s_ini = cursor.fetchone()
 if s_ini:
     caja_ini, banco_ini = s_ini
@@ -192,7 +241,7 @@ else:
 
 # --- REGENERACIÓN COMPLETA Y REPARADA DE SALDOS REALES ---
 if "usr_activo" not in st.session_state: 
-    st.session_state.usr_activo = "Mayordomo"
+    st.session_state.usr_activo = quien_opera
 
 # Leemos los traspasos de fondos directamente desde la nube
 df_traspasos_calc = leer_tabla_turso("SELECT origen, destino, importe FROM traspasos_internos")
@@ -269,17 +318,22 @@ if modo_movil:
         st.button("🔒 GUARDADO DESACTIVADO POR CONCURRENCIA", disabled=True, use_container_width=True)
     else:
         if st.button("✅ GUARDAR APUNTE AHORA", use_container_width=True, disabled=es_solo_lectura, key="m_btn_save"):
-            if not m_concepto.strip():
+            if not importe_valido(m_importe):
+                st.error("El importe debe ser mayor que cero. No se ha guardado nada.")
+            elif not m_concepto.strip():
                 st.error("Escribe un detalle antes de guardar.")
             else:
                 registrar_presencia_usuario(st.session_state.get("usr_activo", "Usuario"), "Vista Móvil")
                 n_arc = ""
                 if m_foto is not None:
-                    n_arc = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{m_foto.name}"
+                    n_arc = nombre_archivo_seguro(m_foto.name)
                     guardar_archivo_nube(n_arc, m_foto.getbuffer())
                 conn = conectar_bd(); cur = conn.cursor()
-                cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)", (datetime.now().strftime("%Y-%m-%d %H:%M"), m_tipo, m_cuenta, m_partida, m_proveedor.strip(), m_factura.strip(), m_concepto.strip(), m_pago, m_importe, n_arc))
+                cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)", (ahora_madrid().strftime("%Y-%m-%d %H:%M"), m_tipo, m_cuenta, m_partida, m_proveedor.strip(), m_factura.strip(), m_concepto.strip(), m_pago, m_importe, n_arc))
                 conn.commit(); conn.sync()
+                registrar_auditoria(quien_opera, "NUEVO ASIENTO MÓVIL", f"{m_tipo} de {float(m_importe):.2f} € en {m_cuenta} ({m_partida} - {m_concepto.strip()[:40]})")
+                for _k in ("m_prov", "m_fac", "m_con", "m_imp", "m_foto"):
+                    st.session_state.pop(_k, None)
                 st.cache_data.clear()
                 st.success("¡Apunte registrado en la nube!"); st.rerun()
     st.markdown("---")
@@ -287,7 +341,7 @@ if modo_movil:
     if not df_global.empty:
         for _, r_m in df_global.head(5).iterrows():
             col_ic = "🟢" if r_m.get('Tipo') == 'Ingreso' else "🔴"
-            st.markdown(f"{col_ic} **{r_m.get('Importe (€)'):,.2f} €** — {r_m.get('Partida')} ({r_m.get('Concepto')}) <br/><small style='color:gray;'>{r_m.get('Fecha')} | {r_m.get('Cuenta')}</small>", unsafe_allow_html=True)
+            st.markdown(f"{col_ic} **{r_m.get('Importe (€)'):,.2f} €** — {html.escape(str(r_m.get('Partida')))} ({html.escape(str(r_m.get('Concepto')))}) <br/><small style='color:gray;'>{html.escape(str(r_m.get('Fecha')))} | {html.escape(str(r_m.get('Cuenta')))}</small>", unsafe_allow_html=True)
     st.stop()
 
 es_solo_lectura = st.session_state.get("solo_lectura", True)
@@ -307,17 +361,79 @@ st.caption(f"👤 Sesión iniciada como: **{quien_opera}** ({'Solo Lectura' if e
 st.markdown("---")
 # --- FIN DE LA CABECERA ---
 
+def procesar_panel_remesas(archivo_excel):
+    """Importa una remesa bancaria validando todo antes de insertar."""
+    try:
+        df_r = pd.read_excel(archivo_excel).dropna(how="all")
+    except Exception as e:
+        st.error(f"No se pudo leer el Excel de la remesa: {e}")
+        return
+    columnas = {"Referencia", "Hermano", "Importe", "Vencimiento", "Estado"}
+    if not columnas.issubset(df_r.columns):
+        st.error("Faltan columnas obligatorias. La remesa debe tener: Referencia, Hermano, Importe, Vencimiento y Estado.")
+        return
+    st.dataframe(df_r, use_container_width=True, hide_index=True)
+    partida_remesa = st.selectbox("Partida para las cuotas de la remesa:", obtener_partidas("Ingreso"), key="partida_remesa")
+    referencias_existentes = set()
+    if not df_global.empty and "Nº Factura" in df_global.columns:
+        referencias_existentes = {str(x).strip() for x in df_global["Nº Factura"].dropna() if str(x).strip()}
+    filas = []
+    errores = []
+    duplicadas = []
+    vistas = set()
+    for n_fila, (_, fila) in enumerate(df_r.iterrows(), 2):
+        estado = str(fila.get("Estado", "")).strip().lower()
+        if estado not in ("pagado", "cobrado", "abonado"):
+            continue
+        referencia = str(fila.get("Referencia", "")).strip()
+        hermano = str(fila.get("Hermano", "")).strip()
+        try:
+            importe_r = float(str(fila.get("Importe", 0)).replace(",", "."))
+            fecha_r = pd.to_datetime(fila.get("Vencimiento")).strftime("%Y-%m-%d 12:00")
+        except Exception:
+            errores.append(n_fila)
+            continue
+        if not referencia or not hermano or importe_r <= 0:
+            errores.append(n_fila)
+        elif referencia in referencias_existentes or referencia in vistas:
+            duplicadas.append(referencia)
+        else:
+            vistas.add(referencia)
+            filas.append((fecha_r, hermano, referencia, importe_r))
+    if errores:
+        st.error(f"No se importará nada. Revisa las filas del Excel: {errores}")
+    if duplicadas:
+        st.warning(f"Referencias ya registradas o repetidas, se omitirán: {', '.join(duplicadas)}")
+    st.caption(f"Cuotas nuevas listas para importar: {len(filas)} · Total: {sum(f[3] for f in filas):,.2f} €. El IBAN no se guarda en la contabilidad.")
+    if st.button("🏦 Importar cuotas pagadas de la remesa", use_container_width=True, disabled=es_solo_lectura or bool(errores) or not filas, key="btn_importar_remesa"):
+        if comprobar_bloqueo_concurrencia(quien_opera):
+            st.warning("Otro usuario está operando en este momento. Espera unos segundos.")
+            return
+        registrar_presencia_usuario(quien_opera, "Importación Remesa")
+        conn_r = conectar_bd(); cur_r = conn_r.cursor()
+        for fecha_r, hermano, referencia, importe_r in filas:
+            cur_r.execute(
+                "INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Ingreso', 'Banco', ?, ?, ?, ?, 'Domiciliación Bancaria', ?, '', 0, 0)",
+                (fecha_r, partida_remesa, hermano, referencia, f"Cuota remesa {referencia}", importe_r),
+            )
+        conn_r.commit(); conn_r.sync()
+        registrar_auditoria(quien_opera, "IMPORTACIÓN REMESA", f"Importadas {len(filas)} cuotas por {sum(f[3] for f in filas):,.2f} €")
+        st.cache_data.clear()
+        st.success(f"Remesa importada: {len(filas)} cuotas.")
+        st.rerun()
+
 # --- DECLARACIÓN OFICIAL DE LAS PESTAÑAS DEL PROGRAMA ---
 p_reg, p_fil, p_pre, p_con = st.tabs(["📝 Registrar Movimiento", "🔍 Libro Diario y Filtros", "📊 Presupuestos y Cierre Anual", "⚙️ Configuración y Respaldos"])
 
 with p_reg:
+    _fv = st.session_state.get("form_registro_version", 0)
 
     c_r1, c_r2 = st.columns(2)
     with c_r1:
-        tipo = st.radio("Tipo de Apunte:", ["Ingreso", "Gasto"], horizontal=True)
-        cuenta = st.radio("Destino / Origen del dinero:", ["Caja", "Banco"], horizontal=True)
-        forma_pago = st.selectbox("Forma o Canal de Pago:", ["Efectivo", "Tarjeta / TPV Físico"] if cuenta == "Caja" else ["Tarjeta / TPV", "Transferencia Bancaria", "Domiciliación Bancaria", "Cargo / Comisión Bancaria"])
-        partida = st.selectbox("Concepto General o Partida:", obtener_partidas(tipo))
+        tipo = st.radio("Tipo de Apunte:", ["Ingreso", "Gasto"], horizontal=True, key=f"reg_tipo_{_fv}")
+        cuenta = st.radio("Destino / Origen del dinero:", ["Caja", "Banco"], horizontal=True, key=f"reg_cuenta_{_fv}")
+        forma_pago = st.selectbox("Forma o Canal de Pago:", ["Efectivo", "Tarjeta / TPV Físico"] if cuenta == "Caja" else ["Tarjeta / TPV", "Transferencia Bancaria", "Domiciliación Bancaria", "Cargo / Comisión Bancaria"], key=f"reg_pago_{_fv}")
+        partida = st.selectbox("Concepto General o Partida:", obtener_partidas(tipo), key=f"reg_partida_{_fv}")
     with c_r2:
         if not df_global.empty:
             s_provs = df_global['Proveedor'].dropna().str.strip()
@@ -328,21 +444,21 @@ with p_reg:
         else:
             provs_frecuentes, todos_provs = [], []
 
-        prov_frec = st.selectbox("Proveedor / Hermano frecuente (opcional):", options=[""] + provs_frecuentes, format_func=lambda x: "— Escribir nombre abajo o elegir frecuente —" if x == "" else x)
-        prov_escrito = st.text_input("Nombre del Proveedor / Hermano:", value=prov_frec, placeholder="Ej: Cerería Bellido o Juan Pérez...")
+        prov_frec = st.selectbox("Proveedor / Hermano frecuente (opcional):", options=[""] + provs_frecuentes, format_func=lambda x: "— Escribir nombre abajo o elegir frecuente —" if x == "" else x, key=f"reg_provfrec_{_fv}")
+        prov_escrito = st.text_input("Nombre del Proveedor / Hermano:", value=prov_frec, placeholder="Ej: Cerería Bellido o Juan Pérez...", key=f"reg_prov_{_fv}")
         coincidencia = next((p for p in todos_provs if prov_escrito.strip() and p.lower().startswith(prov_escrito.strip().lower())), None)
         proveedor_nuevo = coincidencia if coincidencia else prov_escrito.strip()
         if coincidencia and coincidencia.lower() != prov_escrito.strip().lower():
             st.caption(f"✨ Completado con historial: **{coincidencia}**")
-        concepto = st.text_input("Detalle específico:", placeholder="Ej: Compra de cirios para Altar de Cultos")
+        concepto = st.text_input("Detalle específico:", placeholder="Ej: Compra de cirios para Altar de Cultos", key=f"reg_concepto_{_fv}")
         c_sub1, c_sub2 = st.columns(2)
         with c_sub1:
-            num_factura = st.text_input("Nº Ticket / Factura:", placeholder="Ej: FAC-2026/089")
+            num_factura = st.text_input("Nº Ticket / Factura:", placeholder="Ej: FAC-2026/089", key=f"reg_factura_{_fv}")
         with c_sub2:
-            importe = st.number_input("Importe (€):", min_value=0.01, step=5.0, format="%.2f")
-        es_pendiente = st.checkbox("⏳ Marcar como OPERACIÓN PENDIENTE (No altera el saldo todavía)", value=False)
+            importe = st.number_input("Importe (€):", min_value=0.01, step=5.0, format="%.2f", key=f"reg_importe_{_fv}")
+        es_pendiente = st.checkbox("⏳ Marcar como OPERACIÓN PENDIENTE (No altera el saldo todavía)", value=False, key=f"reg_pendiente_{_fv}")
 
-    up_file = st.file_uploader("📷 Adjuntar foto del Ticket o Recibo (Opcional):", type=["png", "jpg", "jpeg", "pdf"])
+    up_file = st.file_uploader("📷 Adjuntar foto del Ticket o Recibo (Opcional):", type=["png", "jpg", "jpeg", "pdf"], key=f"reg_file_{_fv}")
 
     bloqueo_msg = comprobar_bloqueo_concurrencia(quien_opera)
     if bloqueo_msg:
@@ -350,18 +466,21 @@ with p_reg:
         st.button("🔒 GUARDADO DESACTIVADO TEMPORALMENTE", disabled=True, use_container_width=True)
     else:
         if st.button("Asentar Asiento Contable", use_container_width=True, disabled=es_solo_lectura):
-            if not concepto.strip():
+            if not importe_valido(importe):
+                st.error("El importe debe ser mayor que cero. No se ha guardado nada.")
+            elif not concepto.strip():
                 st.error("Por favor, añada una descripción o detalle antes de guardar.")
             else:
                 registrar_presencia_usuario(quien_opera, "Registro Manual")
                 n_arc = ""
                 if up_file is not None:
-                    n_arc = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{up_file.name}"
+                    n_arc = nombre_archivo_seguro(up_file.name)
                     guardar_archivo_nube(n_arc, up_file.getbuffer())
                 conn = conectar_bd(); cursor = conn.cursor()
-                cursor.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)", (datetime.now().strftime("%Y-%m-%d %H:%M"), tipo, cuenta, partida, proveedor_nuevo.strip(), num_factura.strip(), concepto, forma_pago, importe, n_arc, 1 if es_pendiente else 0))
+                cursor.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)", (ahora_madrid().strftime("%Y-%m-%d %H:%M"), tipo, cuenta, partida, proveedor_nuevo.strip(), num_factura.strip(), concepto, forma_pago, importe, n_arc, 1 if es_pendiente else 0))
                 conn.commit(); conn.sync()
-                registrar_auditoria(quien_opera, "NUEVO ASIENTO", f"{tipo} de {importe:.2f} € en {cuenta} ({partida} - {concepto[:40]})")
+                registrar_auditoria(quien_opera, "NUEVO ASIENTO", f"{tipo} de {float(importe):.2f} € en {cuenta} ({partida} - {concepto[:40]})")
+                st.session_state["form_registro_version"] = _fv + 1
                 st.cache_data.clear()
                 st.success("Asiento grabado en la nube."); st.rerun()
 
@@ -390,15 +509,17 @@ with p_reg:
             st.button("🔒 GUARDADO DESACTIVADO TEMPORALMENTE", disabled=True, use_container_width=True, key="tsk_lock")
         else:
             if st.button("✅ ASENTAR CIERRE DE TASKILLA SIXTINA AHORA", use_container_width=True, disabled=es_solo_lectura, key="btn_save_tsk"):
-                if tsk_efectivo == 0 and tsk_tarjeta == 0 and tsk_gastos == 0:
+                if min(float(tsk_efectivo), float(tsk_tarjeta), float(tsk_gastos)) < 0:
+                    st.error("Los importes no pueden ser negativos. No se ha guardado nada.")
+                elif tsk_efectivo == 0 and tsk_tarjeta == 0 and tsk_gastos == 0:
                     st.error("Introduce al menos un importe en Efectivo, Tarjeta o Gastos menores.")
                 else:
                     registrar_presencia_usuario(quien_opera, "Cierre Taskilla Sixtina")
-                    f_ahora = datetime.now().strftime("%Y-%m-%d %H:%M")
-                    desc_acto = tsk_acto.strip() if tsk_acto.strip() else datetime.now().strftime("%d/%m/%Y")
+                    f_ahora = ahora_madrid().strftime("%Y-%m-%d %H:%M")
+                    desc_acto = tsk_acto.strip() if tsk_acto.strip() else ahora_madrid().strftime("%d/%m/%Y")
                     n_arc = ""
                     if tsk_foto is not None:
-                        n_arc = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{tsk_foto.name}"
+                        n_arc = nombre_archivo_seguro(tsk_foto.name)
                         guardar_archivo_nube(n_arc, tsk_foto.getbuffer())
                     
                     conn = conectar_bd(); cur = conn.cursor()
@@ -410,14 +531,16 @@ with p_reg:
                         cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Gasto', 'Caja', ?, 'Ambigú Taskilla Sixtina', '', ?, 'Efectivo', ?, ?, 0, 0)", (f_ahora, tsk_part_gas, f"Gastos menores barra Taskilla Sixtina ({desc_acto})", tsk_gastos, n_arc))
                     
                     conn.commit(); conn.sync()
-                    registrar_auditoria(quien_opera, "CIERRE TASKILLA", f"Arqueo {desc_acto} (Efec: {tsk_efectivo:.2f} €, Tarj: {tsk_tarjeta:.2f} €, Gas: {tsk_gastos:.2f} €)")
+                    registrar_auditoria(quien_opera, "CIERRE TASKILLA", f"Arqueo {desc_acto} (Efec: {float(tsk_efectivo):.2f} €, Tarj: {float(tsk_tarjeta):.2f} €, Gas: {float(tsk_gastos):.2f} €)")
+                    for _k in ("tsk_acto", "tsk_efec", "tsk_tarj", "tsk_gas", "tsk_foto"):
+                        st.session_state.pop(_k, None)
                     st.cache_data.clear()
                     st.success("¡Cierre de la Taskilla Sixtina asentado automáticamente en Caja y Banco!"); st.rerun()
 
     with st.expander("🏦 Importar Remesa de Cuotas desde Excel del Banco (.xlsx / .xls)", expanded=False):
         st.caption("Sube el archivo Excel exportado por tu banco para registrar automáticamente cada hermano junto con su cuota abonada en la cuenta Banco.")
         df_plantilla = pd.DataFrame([
-            {"Referencia": "REM-2026-001", "Hermano": "Manuel García López", "IBAN": "ES9121000418450200051332", "Importe": 35.00, "Vencimiento": "2026-11-05", "Estado": "Pagado"}
+            {"Referencia": "REM-2026-001", "Hermano": "Manuel García López", "IBAN": "ES0000000000000000000000", "Importe": 35.00, "Vencimiento": "2026-11-05", "Estado": "Pagado"}
         ])
         st.download_button(label="📥 Descargar Plantilla Excel de Ejemplo (.xlsx)", data=generar_excel(df_plantilla), file_name="Plantilla_Remesa_Ejemplo.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         archivo_excel = st.file_uploader("Seleccionar archivo Excel de remesa bancaria:", type=["xlsx", "xls"], key="up_remesa_banco")
@@ -439,10 +562,15 @@ with p_reg:
             st.button("🔒 TRASPASO DESACTIVADO TEMPORALMENTE", disabled=True, use_container_width=True)
         else:
             if st.button("Confirmar y Registrar Traspaso Interno", use_container_width=True, disabled=es_solo_lectura):
+              if not importe_valido(t_importe) or not t_concepto.strip():
+                st.error("El importe debe ser mayor que cero y el motivo no puede estar vacío.")
+              else:
                 registrar_presencia_usuario(quien_opera, "Traspaso de Fondos")
                 conn = conectar_bd(); cur = conn.cursor()
-                cur.execute("INSERT INTO traspasos_internos (fecha, origen, destino, importe, concepto) VALUES (?, ?, ?, ?, ?)", (datetime.now().strftime("%Y-%m-%d %H:%M"), t_origen, t_destino, t_importe, t_concepto.strip()))
+                cur.execute("INSERT INTO traspasos_internos (fecha, origen, destino, importe, concepto) VALUES (?, ?, ?, ?, ?)", (ahora_madrid().strftime("%Y-%m-%d %H:%M"), t_origen, t_destino, t_importe, t_concepto.strip()))
                 conn.commit(); conn.sync()
+                registrar_auditoria(quien_opera, "NUEVO TRASPASO", f"{t_origen} → {t_destino}: {float(t_importe):.2f} € ({t_concepto.strip()[:60]})")
+                st.session_state.pop("t_imp", None)
                 st.cache_data.clear()
                 st.success("¡Traspaso interno asentado en las cuentas!"); st.rerun()
     st.markdown("---")
@@ -450,7 +578,7 @@ with p_reg:
         st.caption("Descarga la plantilla, rellena en Excel los apuntes anotados a mano en Mayordomía y súbelos todos de golpe.")
         
         df_plantilla_borrador = pd.DataFrame([{
-            "Fecha (AAAA-MM-DD)": datetime.now().strftime("%Y-%m-%d"),
+            "Fecha (AAAA-MM-DD)": ahora_madrid().strftime("%Y-%m-%d"),
             "Tipo (Ingreso/Gasto)": "Ingreso",
             "Cuenta (Caja/Banco)": "Caja",
             "Partida": "DH1 - Cuota de Hermanos",
@@ -476,18 +604,35 @@ with p_reg:
             try:
                 df_b = pd.read_excel(excel_borrador).dropna(how="all")
                 st.dataframe(df_b, use_container_width=True, hide_index=True)
-                if st.button(f"🚀 Volcar {len(df_b)} apuntes del borrador a la Contabilidad", use_container_width=True, key="btn_volcar_borrador"):
+                if st.button(f"🚀 Volcar {len(df_b)} apuntes del borrador a la Contabilidad", use_container_width=True, key="btn_volcar_borrador", disabled=es_solo_lectura):
                     if comprobar_bloqueo_concurrencia(quien_opera):
                         st.warning("Otro usuario está operando en este momento. Espera unos segundos.")
                     else:
                         registrar_presencia_usuario(quien_opera, "Importación Borrador Excel")
+                        # Validar todo antes de insertar la primera fila.
+                        filas_validadas = []
+                        errores_importacion = []
+                        for n_fila, (_, fila) in enumerate(df_b.iterrows(), 2):
+                            try:
+                                imp_tmp = float(str(fila.get("Importe", 0)).replace(",", "."))
+                                tipo_tmp = str(fila.get("Tipo (Ingreso/Gasto)", "")).strip().capitalize()
+                                cuenta_tmp = str(fila.get("Cuenta (Caja/Banco)", "")).strip().capitalize()
+                                if imp_tmp <= 0 or tipo_tmp not in ("Ingreso", "Gasto") or cuenta_tmp not in ("Caja", "Banco"):
+                                    errores_importacion.append(n_fila)
+                                else:
+                                    filas_validadas.append(fila)
+                            except Exception:
+                                errores_importacion.append(n_fila)
+                        if errores_importacion:
+                            st.error(f"No se ha importado nada. Revisa las filas del Excel: {errores_importacion}")
+                            st.stop()
                         conn = conectar_bd(); cursor = conn.cursor()
                         insertados = 0
-                        for _, fila in df_b.iterrows():
+                        for fila in filas_validadas:
                             imp_val = float(str(fila.get("Importe", 0)).replace(",", "."))
                             if imp_val <= 0:
                                 continue
-                            f_str = str(fila.get("Fecha (AAAA-MM-DD)", datetime.now().strftime("%Y-%m-%d")))[:10] + " 12:00"
+                            f_str = str(fila.get("Fecha (AAAA-MM-DD)", ahora_madrid().strftime("%Y-%m-%d")))[:10] + " 12:00"
                             t_val = str(fila.get("Tipo (Ingreso/Gasto)", "Ingreso")).strip().capitalize()
                             c_val = str(fila.get("Cuenta (Caja/Banco)", "Caja")).strip().capitalize()
                             p_val = str(fila.get("Partida", "DH1 - Cuota de Hermanos")).strip()
@@ -501,6 +646,7 @@ with p_reg:
                             )
                             insertados += 1
                         conn.commit(); conn.sync()
+                        registrar_auditoria(quien_opera, "IMPORTACIÓN BORRADOR EXCEL", f"Importados {insertados} apuntes desde borrador Excel")
                         st.cache_data.clear()
                         st.success(f"¡{insertados} apuntes grabados correctamente!")
                         st.rerun()
@@ -551,13 +697,17 @@ with p_fil:
                 ed_file = st.file_uploader("📷 Añadir o Cambiar Foto del Ticket/Recibo:", type=["png", "jpg", "jpeg", "pdf"], key=f"cef_file_{id_a_editar}")
 
                 if st.button("💾 GUARDAR CAMBIOS EN EL ASIENTO", use_container_width=True, disabled=es_solo_lectura, key=f"cef_btn_save_{id_a_editar}"):
+                  if not importe_valido(ed_imp) or not ed_con.strip():
+                    st.error("El importe debe ser mayor que cero y el concepto no puede estar vacío. No se ha guardado nada.")
+                  else:
                     n_arc = r_edit.get('Comprobante') if r_edit.get('Comprobante') else ""
                     if ed_file is not None:
-                        n_arc = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{ed_file.name}"
+                        n_arc = nombre_archivo_seguro(ed_file.name)
                         guardar_archivo_nube(n_arc, ed_file.getbuffer())
                     conn = conectar_bd(); cur = conn.cursor()
                     cur.execute("UPDATE contabilidad SET fecha=?, origen_destino=?, partida=?, proveedor=?, forma_pago=?, num_factura=?, concepto=?, importe=?, comprobante=? WHERE id=?", (ed_fec, ed_cue, ed_par, ed_prov.strip(), ed_pag, ed_fac.strip(), ed_con, ed_imp, n_arc, id_a_editar))
                     conn.commit(); conn.sync()
+                    registrar_auditoria(quien_opera, "EDITAR ASIENTO", f"Asiento #{id_a_editar}: {float(r_edit.get('Importe (€)')):.2f} € → {float(ed_imp):.2f} €; concepto «{str(r_edit.get('Concepto'))[:40]}» → «{ed_con.strip()[:40]}»")
                     st.cache_data.clear()
                     st.session_state.pop(f"pdf_listo_{id_a_editar}", None)
                     st.success("¡Asiento actualizado correctamente!"); st.rerun()
@@ -576,12 +726,17 @@ with p_fil:
         df_f = df_f.loc[(df_f['Fecha'] >= f_ini_d.strftime("%Y-%m-%d")) & (df_f['Fecha'] <= (f_fin_d.strftime("%Y-%m-%d") + " 23:59"))]
 
     if not df_f.empty:
-        v_ing = df_f.loc[df_f['Tipo'] == 'Ingreso', 'Importe (€)'].sum(); v_gas = df_f.loc[df_f['Tipo'] == 'Gasto', 'Importe (€)'].sum()
+        df_liq_f = df_f.loc[df_f['Pendiente'].fillna(0).astype(int) == 0] if 'Pendiente' in df_f.columns else df_f
+        df_pen_f = df_f.loc[df_f['Pendiente'].fillna(0).astype(int) == 1] if 'Pendiente' in df_f.columns else df_f.iloc[0:0]
+        v_ing = df_liq_f.loc[df_liq_f['Tipo'] == 'Ingreso', 'Importe (€)'].sum(); v_gas = df_liq_f.loc[df_liq_f['Tipo'] == 'Gasto', 'Importe (€)'].sum()
+        v_ing_pen = df_pen_f.loc[df_pen_f['Tipo'] == 'Ingreso', 'Importe (€)'].sum(); v_gas_pen = df_pen_f.loc[df_pen_f['Tipo'] == 'Gasto', 'Importe (€)'].sum()
         with st.container(border=True):
             ct1, ct2, ct3 = st.columns(3)
             ct1.markdown(f"**Suma Ingresos:** <font color='green'><b>{v_ing:,.2f} €</b></font>", unsafe_allow_html=True)
             ct2.markdown(f"**Suma Gastos:** <font color='red'><b>-{v_gas:,.2f} €</b></font>", unsafe_allow_html=True)
-            ct3.markdown(f"**Rendimiento Neto:** <b>{(v_ing - v_gas):,.2f} €</b>", unsafe_allow_html=True)
+            ct3.markdown(f"**Rendimiento Neto liquidado:** <b>{(v_ing - v_gas):,.2f} €</b>", unsafe_allow_html=True)
+            if v_ing_pen or v_gas_pen:
+                st.caption(f"Pendientes no incluidos en los totales liquidados: ingresos {v_ing_pen:,.2f} € · gastos {v_gas_pen:,.2f} €")
         cb1, cb2 = st.columns(2)
         subtitulo_pdf = f"Filtro ({f_cuenta} | {f_tipo})" + (" - Agrupado por Conceptos" if agrupar_conceptos else "")
         with cb1: st.download_button(label="👑 Imprimir Extracto Horizontal en PDF", data=generar_pdf_resumen(df_f, subtitulo_pdf, agrupar=agrupar_conceptos), file_name="Extracto_Horizontal_Desamparados.pdf", mime="application/pdf", use_container_width=True)
@@ -613,13 +768,16 @@ with p_pre:
             conn = conectar_bd(); cur = conn.cursor()
             cur.execute("INSERT OR REPLACE INTO presupuestos (partida, tipo, importe_presupuestado) VALUES (?, ?, ?)", (p_sel, p_tipo_sel, nuevo_pres))
             conn.commit(); conn.sync()
+            registrar_auditoria(quien_opera, "PRESUPUESTO", f"{p_tipo_sel} {p_sel}: {float(nuevo_pres):.2f} €")
             st.cache_data.clear()
             st.success("Presupuesto actualizado."); st.rerun()
         st.markdown("---")
         st.markdown("**🔒 Cierre de Ejercicio Anual**")
         st.warning("Genera el Acta Oficial en PDF y Excel del año, limpia el libro diario y traspasa el saldo final como fondo inicial del nuevo curso.")
         anio_cierre = st.text_input("Nombre del Ejercicio a cerrar:", value=str(date.today().year))
-        if st.button("⚠️ EJECUTAR CIERRE ANUAL", use_container_width=True, disabled=es_solo_lectura):
+        confirma_cierre = st.text_input("Escribe CERRAR para confirmar el cierre anual:", key="confirma_cierre_anual")
+        st.caption("Antes de cerrar, descarga la copia integral desde Configuración y Respaldos y guárdala fuera de la app.")
+        if st.button("⚠️ EJECUTAR CIERRE ANUAL", use_container_width=True, disabled=es_solo_lectura or confirma_cierre.strip().upper() != "CERRAR"):
             if not df_global.empty:
                 pdf_cierre_bytes = generar_pdf_cierre(df_global, anio_cierre, caja_ini, banco_ini, s_caja, s_banco).getvalue()
                 st.session_state["ultimo_pdf_cierre"] = pdf_cierre_bytes
@@ -631,6 +789,7 @@ with p_pre:
                 cur.execute("DELETE FROM archivos_nube")
                 cur.execute("DELETE FROM traspasos_internos")
                 conn.commit(); conn.sync()
+                registrar_auditoria(quien_opera, "CIERRE ANUAL", f"Cerrado ejercicio {anio_cierre}; saldo traspasado caja {s_caja:.2f} €, banco {s_banco:.2f} €")
                 st.cache_data.clear()
                 st.rerun()
             else:
@@ -649,13 +808,13 @@ with p_pre:
             for part in todas_partidas:
                 cod_p = str(part).split(" - ")[0].strip()
                 pres_directo = float(dict_pres.get(part, 0.0))
-                ejec_directo = float(df_global.loc[(df_global['Tipo'] == tipo_comp) & (df_global['Partida'] == part), 'Importe (€)'].sum()) if not df_global.empty else 0.0
+                ejec_directo = float(df_global.loc[(df_global['Tipo'] == tipo_comp) & (df_global['Partida'] == part) & (df_global['Pendiente'].fillna(0).astype(int) == 0), 'Importe (€)'].sum()) if not df_global.empty else 0.0
                 tot_p += pres_directo
                 tot_e += ejec_directo
 
                 if len(cod_p) == 2 and cod_p.isalpha():
                     pres_v = sum(float(dict_pres.get(x, 0.0)) for x in todas_partidas if str(x).split(" - ")[0].strip().startswith(cod_p))
-                    ejec_v = float(df_global.loc[(df_global['Tipo'] == tipo_comp) & (df_global['Partida'].str.startswith(cod_p)), 'Importe (€)'].sum()) if not df_global.empty else 0.0
+                    ejec_v = float(df_global.loc[(df_global['Tipo'] == tipo_comp) & (df_global['Partida'].str.startswith(cod_p)) & (df_global['Pendiente'].fillna(0).astype(int) == 0), 'Importe (€)'].sum()) if not df_global.empty else 0.0
                 else:
                     pres_v = pres_directo
                     ejec_v = ejec_directo
@@ -704,6 +863,7 @@ with p_con:
             conn = conectar_bd(); cur = conn.cursor()
             cur.execute("UPDATE saldos_iniciales SET caja_inicio = ?, banco_inicio = ? WHERE id = 1", (caja_inf, banco_inf))
             conn.commit(); conn.sync()
+            registrar_auditoria(quien_opera, "SALDOS INICIALES", f"Caja {float(caja_inf):.2f} €, banco {float(banco_inf):.2f} €")
             st.cache_data.clear()
             st.success("Saldos actualizados."); st.rerun()
         mostrar_panel_respaldos(df_global)
@@ -870,7 +1030,7 @@ with p_con:
                     pid = r_p.get('id'); ptipo = r_p.get('tipo'); pnom = r_p.get('nombre')
                     with st.container(border=True):
                         cp1, cp2, cp3 = st.columns((3, 1, 1))
-                        cp1.markdown(f"**{pnom}** <small style='color:gray;'>({ptipo})</small>", unsafe_allow_html=True)
+                        cp1.markdown(f"**{html.escape(str(pnom))}** <small style='color:gray;'>({html.escape(str(ptipo))})</small>", unsafe_allow_html=True)
                         with cp2:
                             with st.popover("✏️", use_container_width=True):
                                 nuevo_nom = st.text_input("Nuevo nombre:", value=pnom, key=f"ed_p_{pid}")
@@ -886,7 +1046,7 @@ with p_con:
                                         except:
                                             st.error("Ya existe un concepto con ese nombre.")
                         with cp3:
-                            if st.button("❌", key=f"dl_p_{pid}", use_container_width=True):
+                            if st.button("❌", key=f"dl_p_{pid}", use_container_width=True, disabled=es_solo_lectura):
                                 conn = conectar_bd(); cur = conn.cursor()
                                 cur.execute("DELETE FROM partidas_personalizadas WHERE id = ?", (pid,))
                                 conn.commit(); conn.sync()
@@ -902,15 +1062,16 @@ with p_con:
         st.divider()
         with st.expander("🧹 Puesta a Cero tras Pruebas (Iniciar Nuevo Curso desde #1)", expanded=False):
             st.warning("⚠️ Esta acción borrará TODOS los movimientos, traspasos internos y tickets subidos, reiniciando la numeración de asientos al **#1**. Se conservarán tus partidas, presupuestos, datos legales y saldos iniciales.")
-            confirm_reset = st.checkbox("Confirmo que deseo vaciar los apuntes de prueba e iniciar desde el asiento #1", key="chk_reset_pruebas")
-            if st.button("🗑️ VACIAR MOVIMIENTOS Y REINICIAR CONTADOR AL #1", disabled=not confirm_reset, use_container_width=True, key="btn_reset_pruebas"):
+            confirm_reset = st.checkbox("Confirmo que deseo vaciar los apuntes de prueba e iniciar desde el asiento #1", key="chk_reset_pruebas", disabled=es_solo_lectura)
+            confirma_reset_txt = st.text_input("Escribe VACIAR para confirmar la puesta a cero:", key="confirma_reset_txt", disabled=es_solo_lectura)
+            if st.button("🗑️ VACIAR MOVIMIENTOS Y REINICIAR CONTADOR AL #1", disabled=es_solo_lectura or not confirm_reset or confirma_reset_txt.strip().upper() != "VACIAR", use_container_width=True, key="btn_reset_pruebas"):
                 conn = conectar_bd(); cur = conn.cursor()
                 cur.execute("DELETE FROM contabilidad")
                 cur.execute("DELETE FROM traspasos_internos")
                 cur.execute("DELETE FROM archivos_nube")
-                cur.execute("DELETE FROM auditoria")
-                cur.execute("DELETE FROM sqlite_sequence WHERE name IN ('contabilidad', 'traspasos_internos', 'auditoria')")
+                cur.execute("DELETE FROM sqlite_sequence WHERE name IN ('contabilidad', 'traspasos_internos')")
                 conn.commit(); conn.sync()
+                registrar_auditoria(quien_opera, "PUESTA A CERO", "Movimientos, traspasos y tickets de prueba vaciados")
                 st.cache_data.clear()
                 st.success("✅ Sistema limpio y contador reiniciado al #1. Ya puedes fijar los saldos iniciales reales y empezar el curso.")
                 st.rerun()
