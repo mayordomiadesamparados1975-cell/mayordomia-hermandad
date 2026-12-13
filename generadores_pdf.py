@@ -229,6 +229,13 @@ def generar_informe_arzobispado(df_global, dict_pres):
                 if len(cod_part) > 2:
                     subgrupos_data[cod_2]["hijos"].append((cod_part, nom_sub, real_v))
 
+    # Movimientos con partidas que ya no están en el catálogo: no deben quedar fuera del informe.
+    if df_global is not None and not df_global.empty:
+        conocidas = set(obtener_partidas("Ingreso")) | set(obtener_partidas("Gasto"))
+        df_nc = df_global.loc[~df_global['Partida'].isin(conocidas)]
+        for (tipo_nc, partida_nc), grupo_nc in df_nc.groupby(['Tipo', 'Partida']):
+            real_nc = float(grupo_nc['Importe (€)'].sum())
+            filas_detalle.append({"Tipo": str(tipo_nc).upper(), "Grupo": "ZZ", "Cuenta": "ZZ", "Nombre": f"Partida no catalogada: {partida_nc}", "Presupuesto (€)": 0.0, "Real (€)": real_nc})
     filas_resumen = list()
     for sec_nom, lista_g in [("GASTOS", gastos_grupos), ("INGRESOS ORDINARIOS", ing_ord_grupos), ("INGRESOS NO ORDINARIOS", ing_no_ord_grupos)]:
         for c2, nom2 in lista_g:
