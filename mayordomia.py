@@ -312,14 +312,23 @@ if "usr_activo" not in st.session_state:
 # 1. Dibujamos el Escudo y el Título de la Hermandad
 _esc_b64 = obtener_escudo_b64()
 img_b64 = f'<img src="data:image/png;base64,{_esc_b64}" style="height: 85px; margin-right: 15px;">' if _esc_b64 else ""
-st.markdown("---")
+_hc1, _hc2, _hc3 = st.columns([1, 4, 1])
+with _hc1:
+    if os.path.exists("escudo.png"):
+        st.image("escudo.png", width=150)
+with _hc2:
+    st.markdown("<div style='text-align:center;padding-top:18px'><div style='font-family:Georgia,serif;font-size:42px;font-weight:700;color:#800020;line-height:1.15'>Hermandad de Nuestra Señora<br>de los Desamparados</div><div style='font-size:17px;color:#4B5563;margin-top:8px;letter-spacing:1px'>PARQUE ALCOSA · SEVILLA — ÁREA DE MAYORDOMÍA</div></div>", unsafe_allow_html=True)
+with _hc3:
+    if st.button("Cerrar sesión", use_container_width=True):
+        st.session_state.autenticado = False
+        st.session_state.rol_usuario = ""
+        st.session_state.solo_lectura = True
+        st.rerun()
 
 # 2. DETECTOR DE MÓVIL (Fuerza la vista simplificada de forma automática)
 _ua = st.context.headers.get("User-Agent", "").lower() if hasattr(st, "context") else ""
 _es_movil = any(k in _ua for k in ("android", "iphone", "ipad", "mobile"))
 modo_movil = st.toggle("📱 Activar Vista Móvil Simplificada (Registro Rápido)", value=_es_movil)
-
-st.markdown("---")
 
 # 3. Si es móvil, se muestra la vista móvil simplificada y se detiene aquí la carga
 if modo_movil:
@@ -393,18 +402,6 @@ if es_solo_lectura:
     st.info(f"👁️ **MODO SOLO LECTURA ({quien_opera})**: Puede consultar saldos, filtrar el Libro Diario y descargar informes oficiales en PDF o Excel. Las funciones de grabación y edición están deshabilitadas.")
 
 # 4. Si es ordenador de escritorio, muestra las tarjetas normales y el identificador
-_hc1, _hc2, _hc3 = st.columns([1, 4, 1])
-with _hc1:
-    if os.path.exists("escudo.png"):
-        st.image("escudo.png", width=150)
-with _hc2:
-    st.markdown("<div style='text-align:center;padding-top:18px'><div style='font-family:Georgia,serif;font-size:42px;font-weight:700;color:#800020;line-height:1.15'>Hermandad de Nuestra Señora<br>de los Desamparados</div><div style='font-size:17px;color:#4B5563;margin-top:8px;letter-spacing:1px'>PARQUE ALCOSA · SEVILLA — ÁREA DE MAYORDOMÍA</div></div>", unsafe_allow_html=True)
-with _hc3:
-    if st.button("Cerrar sesión", use_container_width=True):
-        st.session_state.autenticado = False
-        st.session_state.rol_usuario = ""
-        st.session_state.solo_lectura = True
-        st.rerun()
 c1, c2, c3 = st.columns(3)
 c1.metric("🏪 Saldo Real en Caja Física", fmt_eur(s_caja))
 c2.metric("🏦 Saldo Real en Banco", fmt_eur(s_banco))
