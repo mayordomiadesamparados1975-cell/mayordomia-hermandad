@@ -917,11 +917,13 @@ with p_pre:
                     ejec_v = ejec_directo
 
                 dif_v = (ejec_v - pres_v) if tipo_comp == "Ingreso" else (pres_v - ejec_v)
-                datos_comp.append({"Partida": part, "Presupuestado (€)": pres_v, "Ejecutado (€)": ejec_v, "Diferencia (€)": dif_v})
+                _pct = (ejec_v / pres_v * 100) if pres_v else 0
+                _estado = "⚪ Sin presupuesto" if not pres_v else ("🔴 Superado" if (tipo_comp == "Gasto" and _pct > 100) else ("🟠 Cerca del límite" if (tipo_comp == "Gasto" and _pct >= 85) else "🟢 En curso"))
+                datos_comp.append({"Partida": part, "Presupuestado (€)": pres_v, "Ejecutado (€)": ejec_v, "Diferencia (€)": dif_v, "% Ejecutado": round(_pct, 1), "Estado": _estado})
             
             df_comp = pd.DataFrame(datos_comp)
             tot_d = (tot_e - tot_p) if tipo_comp == "Ingreso" else (tot_p - tot_e)
-            df_tot = pd.concat([df_comp, pd.DataFrame([{"Partida": f"TOTAL {tipo_comp.upper()}S", "Presupuestado (€)": tot_p, "Ejecutado (€)": tot_e, "Diferencia (€)": tot_d}])], ignore_index=True)
+            df_tot = pd.concat([df_comp, pd.DataFrame([{"Partida": f"TOTAL {tipo_comp.upper()}S", "Presupuestado (€)": tot_p, "Ejecutado (€)": tot_e, "Diferencia (€)": tot_d, "% Ejecutado": round((tot_e / tot_p * 100) if tot_p else 0, 1), "Estado": ""}])], ignore_index=True)
             tablas_tot[tipo_comp] = df_tot
 
             with st.expander(f"{icono_t} Comparativa Presupuestado vs Ejecutado ({tipo_comp}s) — Total Ejecutado: {fmt_eur(tot_e)}", expanded=False):
