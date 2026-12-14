@@ -501,13 +501,29 @@ p_reg, p_fil, p_pre, p_con = st.tabs(["📝 Registrar Movimiento", "🔍 Libro D
 
 with p_reg:
     _fv = st.session_state.get("form_registro_version", 0)
+    _preset = st.session_state.get("preset_registro", {})
+    st.markdown("**⚡ Apunte frecuente**")
+    _cb1, _cb2, _cb3 = st.columns(3)
+    _presets = {
+        "Cuota hermano": {"tipo": "Ingreso", "cuenta": "Banco", "partida_codigo": "DH1", "concepto": "Cuota de hermano"},
+        "Taskilla": {"tipo": "Ingreso", "cuenta": "Caja", "partida_codigo": "IH2", "concepto": "Recaudación Taskilla Sixtina"},
+        "Donativo": {"tipo": "Ingreso", "cuenta": "Caja", "partida_codigo": "EH2", "concepto": "Donativo"},
+    }
+    for _col, (_nombre, _datos) in zip([_cb1, _cb2, _cb3], _presets.items()):
+        if _col.button(_nombre, use_container_width=True, disabled=es_solo_lectura, key=f"preset_{_nombre}"):
+            st.session_state["preset_registro"] = _datos
+            st.session_state["form_registro_version"] = _fv + 1
+            st.rerun()
+    st.caption("Toca un botón y el formulario se rellena solo; tú pones el importe y el nombre si hace falta.")
 
     c_r1, c_r2 = st.columns(2)
     with c_r1:
-        tipo = st.radio("Tipo de Apunte:", ["Ingreso", "Gasto"], horizontal=True, key=f"reg_tipo_{_fv}")
-        cuenta = st.radio("Destino / Origen del dinero:", ["Caja", "Banco"], horizontal=True, key=f"reg_cuenta_{_fv}")
+        tipo = st.radio("Tipo de Apunte:", ["Ingreso", "Gasto"], horizontal=True, index=0 if _preset.get("tipo", "Ingreso") == "Ingreso" else 1, key=f"reg_tipo_{_fv}")
+        cuenta = st.radio("Destino / Origen del dinero:", ["Caja", "Banco"], horizontal=True, index=0 if _preset.get("cuenta", "Caja") == "Caja" else 1, key=f"reg_cuenta_{_fv}")
         forma_pago = st.selectbox("Forma o Canal de Pago:", ["Efectivo", "Tarjeta / TPV Físico"] if cuenta == "Caja" else ["Tarjeta / TPV", "Transferencia Bancaria", "Domiciliación Bancaria", "Cargo / Comisión Bancaria"], key=f"reg_pago_{_fv}")
-        partida = st.selectbox("Concepto General o Partida:", obtener_partidas(tipo), key=f"reg_partida_{_fv}")
+        _partidas_reg = obtener_partidas(tipo)
+        _idx_partida = next((i for i, _p in enumerate(_partidas_reg) if _p.startswith(_preset.get("partida_codigo", ""))), 0) if _preset.get("partida_codigo") else 0
+        partida = st.selectbox("Concepto General o Partida:", _partidas_reg, index=_idx_partida, key=f"reg_partida_{_fv}")
     with c_r2:
         if not df_global.empty:
             s_provs = df_global['Proveedor'].dropna().str.strip()
@@ -524,7 +540,7 @@ with p_reg:
         proveedor_nuevo = coincidencia if coincidencia else prov_escrito.strip()
         if coincidencia and coincidencia.lower() != prov_escrito.strip().lower():
             st.caption(f"✨ Completado con historial: **{coincidencia}**")
-        concepto = st.text_input("Detalle específico:", placeholder="Ej: Compra de cirios para Altar de Cultos", key=f"reg_concepto_{_fv}")
+        concepto = st.text_input("Detalle específico:", value=_preset.get("concepto", ""), placeholder="Ej: Compra de cirios para Altar de Cultos", key=f"reg_concepto_{_fv}")
         c_sub1, c_sub2 = st.columns(2)
         with c_sub1:
             num_factura = st.text_input("Nº Ticket / Factura:", placeholder="Ej: FAC-2026/089", key=f"reg_factura_{_fv}")
@@ -555,6 +571,7 @@ with p_reg:
                 conn.commit(); conn.sync()
                 registrar_auditoria(quien_opera, "NUEVO ASIENTO", f"{tipo} de {float(importe):.2f} € en {cuenta} ({partida} - {concepto[:40]})")
                 st.session_state["form_registro_version"] = _fv + 1
+                st.session_state.pop("preset_registro", None)
                 st.cache_data.clear()
                 aviso_ok("✅ Asiento grabado correctamente."); st.rerun()
 
