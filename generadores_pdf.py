@@ -8,6 +8,13 @@ import html as _html
 def _ahora():
     return datetime.now(ZoneInfo("Europe/Madrid"))
 
+def fmt_eur(valor):
+    try:
+        v = float(valor)
+    except Exception:
+        v = 0.0
+    return f"{fmt_eur(v)}".replace(",", "X").replace(".", ",").replace("X", ".")
+
 def _esc(valor):
     return _html.escape("" if valor is None else str(valor), quote=False)
 
@@ -57,7 +64,7 @@ def generar_pdf_recibo(row):
             [Paragraph(f"<b>Tipo Operación:</b> {row.get('Tipo')}", n_st), Paragraph(f"<b>Cuenta Asignada:</b> {row.get('Cuenta')}", n_st)], 
             [Paragraph(f"<b>Partida Contable:</b> {row.get('Partida')}", n_st), Paragraph(f"<b>Forma Pago:</b> {row.get('Forma Pago')}", n_st)], 
             [Paragraph(f"<b>Proveedor / Interesado:</b> {prov_txt}", n_st), Paragraph(f"<b>Nº Factura / Ticket:</b> {fac_txt}", n_st)], 
-            [Paragraph(f"<b>Concepto / Detalle:</b> {row.get('Concepto')}", n_st), Paragraph(f"<b>IMPORTE:</b> <font color='#800020'><b>{importe_positivo:,.2f} €</b></font>", n_st)]
+            [Paragraph(f"<b>Concepto / Detalle:</b> {row.get('Concepto')}", n_st), Paragraph(f"<b>IMPORTE:</b> <font color='#800020'><b>{fmt_eur(importe_positivo)}</b></font>", n_st)]
         ]
         t = RLTable(t_data, colWidths=(250, 250)); t.setStyle(TableStyle([('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('PADDING', (0,0), (-1,-1), 8), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')])); story.append(t); story.append(Spacer(1, 35))
         if row.get('Tipo') == 'Ingreso': story.append(Paragraph("<b>___________________________</b><br/>Firma y Sello del Mayordomo", ParagraphStyle('F', alignment=1, fontSize=10)))
@@ -81,27 +88,27 @@ def generar_pdf_resumen(df, titulo_reporte, agrupar=False):
         for part_nom, grupo in df_proc.groupby('Partida', sort=False):
             sub_ing, sub_gas = 0.0, 0.0
             for _, f in grupo.iterrows():
-                v = float(f.get('Importe (€)')); v_str = f"-{v:,.2f} €" if f.get('Tipo') == 'Gasto' else f"{v:,.2f} €"
+                v = float(f.get('Importe (€)')); v_str = f"-{fmt_eur(v)}" if f.get('Tipo') == 'Gasto' else f"{fmt_eur(v)}"
                 if f.get('Tipo') == 'Gasto': t_gas += v; sub_gas += v
                 else: t_ing += v; sub_ing += v
                 prov_txt = str(f.get('Proveedor', '') or '').strip()
                 det_completo = f"<b>[{prov_txt}]</b> {f.get('Concepto')}" if prov_txt else str(f.get('Concepto'))
                 t_datos.append([Paragraph(str(f.get('Fecha'))[:16], n_st), Paragraph(str(f.get('Tipo')), n_st), Paragraph(str(f.get('Cuenta')), n_st), Paragraph(str(f.get('Partida'))[:28], n_st), Paragraph(det_completo[:85], n_st), Paragraph(str(f.get('Forma Pago')), n_st), Paragraph(v_str, n_st)])
             sub_neto = sub_ing - sub_gas
-            sub_str = f"-{abs(sub_neto):,.2f} €" if sub_neto < 0 else f"{sub_neto:,.2f} €"
+            sub_str = f"-{fmt_eur(abs(sub_neto))}" if sub_neto < 0 else f"{fmt_eur(sub_neto)}"
             t_datos.append([Paragraph(f"<b>SUBTOTAL {str(part_nom).upper()}</b>", n_st), "", "", "", "", "", Paragraph(f"<b>{sub_str}</b>", n_st)])
     else:
         for _, f in df.iterrows():
-            v = float(f.get('Importe (€)')); v_str = f"-{v:,.2f} €" if f.get('Tipo') == 'Gasto' else f"{v:,.2f} €"
+            v = float(f.get('Importe (€)')); v_str = f"-{fmt_eur(v)}" if f.get('Tipo') == 'Gasto' else f"{fmt_eur(v)}"
             if f.get('Tipo') == 'Gasto': t_gas += v
             else: t_ing += v
             prov_txt = str(f.get('Proveedor', '') or '').strip()
             det_completo = f"<b>[{prov_txt}]</b> {f.get('Concepto')}" if prov_txt else str(f.get('Concepto'))
             t_datos.append([Paragraph(str(f.get('Fecha'))[:16], n_st), Paragraph(str(f.get('Tipo')), n_st), Paragraph(str(f.get('Cuenta')), n_st), Paragraph(str(f.get('Partida'))[:28], n_st), Paragraph(det_completo[:85], n_st), Paragraph(str(f.get('Forma Pago')), n_st), Paragraph(v_str, n_st)])
 
-    t_datos.append([Paragraph("<b>TOTAL INGRESOS FILTRADOS</b>", n_st), "", "", "", "", "", Paragraph(f"<b>{t_ing:,.2f} €</b>", n_st)])
-    t_datos.append([Paragraph("<b>TOTAL GASTOS FILTRADOS</b>", n_st), "", "", "", "", "", Paragraph(f"<b>-{t_gas:,.2f} €</b>", n_st)])
-    t_datos.append([Paragraph("<b>RESULTADO NETO DEL EXTRACTO</b>", n_st), "", "", "", "", "", Paragraph(f"<b>{(t_ing - t_gas):,.2f} €</b>", n_st)])
+    t_datos.append([Paragraph("<b>TOTAL INGRESOS FILTRADOS</b>", n_st), "", "", "", "", "", Paragraph(f"<b>{fmt_eur(t_ing)}</b>", n_st)])
+    t_datos.append([Paragraph("<b>TOTAL GASTOS FILTRADOS</b>", n_st), "", "", "", "", "", Paragraph(f"<b>-{fmt_eur(t_gas)}</b>", n_st)])
+    t_datos.append([Paragraph("<b>RESULTADO NETO DEL EXTRACTO</b>", n_st), "", "", "", "", "", Paragraph(f"<b>{fmt_eur((t_ing - t_gas))}</b>", n_st)])
     t = RLTable(t_datos, colWidths=(75, 45, 45, 120, 250, 115, 70)); t.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('BOTTOMPADDING', (0,0), (-1,-1), 4), ('TOPPADDING', (0,0), (-1,-1), 4), ('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('LINEABOVE', (0,-3), (-1,-3), 1.2, burdeos)])); story.append(t)
 
     try:
@@ -112,7 +119,7 @@ def generar_pdf_resumen(df, titulo_reporte, agrupar=False):
             story.append(Spacer(1, 6))
             t_trasp = [[Paragraph("<b><font color='white'>Nº</font></b>", n_st), Paragraph("<b><font color='white'>Fecha</font></b>", n_st), Paragraph("<b><font color='white'>Origen</font></b>", n_st), Paragraph("<b><font color='white'>Destino</font></b>", n_st), Paragraph("<b><font color='white'>Motivo / Concepto</font></b>", n_st), Paragraph("<b><font color='white'>Importe</font></b>", n_st)]]
             for _, ft in df_t_pdf.iterrows():
-                t_trasp.append([Paragraph(f"#{ft.get('id')}", n_st), Paragraph(str(ft.get('fecha'))[:16], n_st), Paragraph(str(ft.get('origen')), n_st), Paragraph(str(ft.get('destino')), n_st), Paragraph(str(ft.get('concepto'))[:65], n_st), Paragraph(f"{float(ft.get('importe')):,.2f} €", n_st)])
+                t_trasp.append([Paragraph(f"#{ft.get('id')}", n_st), Paragraph(str(ft.get('fecha'))[:16], n_st), Paragraph(str(ft.get('origen')), n_st), Paragraph(str(ft.get('destino')), n_st), Paragraph(str(ft.get('concepto'))[:65], n_st), Paragraph(f"{fmt_eur(float(ft.get('importe')))}", n_st)])
             tt = RLTable(t_trasp, colWidths=(45, 85, 75, 75, 360, 80)); tt.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('BOTTOMPADDING', (0,0), (-1,-1), 4), ('TOPPADDING', (0,0), (-1,-1), 4), ('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')])); story.append(tt)
     except:
         pass
@@ -133,12 +140,12 @@ def generar_pdf_cierre(df, anio, c_ini, b_ini, c_fin, b_fin):
     t_ing = df.loc[df['Tipo'] == 'Ingreso', 'Importe (€)'].sum(); t_gas = df.loc[df['Tipo'] == 'Gasto', 'Importe (€)'].sum()
     ing_c = df.loc[(df['Cuenta']=='Caja') & (df['Tipo']=='Ingreso'), 'Importe (€)'].sum(); ing_b = df.loc[(df['Cuenta']=='Banco') & (df['Tipo']=='Ingreso'), 'Importe (€)'].sum()
     gas_c = df.loc[(df['Cuenta']=='Caja') & (df['Tipo']=='Gasto'), 'Importe (€)'].sum(); gas_b = df.loc[(df['Cuenta']=='Banco') & (df['Tipo']=='Gasto'), 'Importe (€)'].sum()
-    res_data = [[Paragraph("<b><font color='white'>CONCEPTO DE TESORERÍA</font></b>", b_st), Paragraph("<b><font color='white'>CAJA FÍSICA</font></b>", b_st), Paragraph("<b><font color='white'>CUENTA BANCARIA</font></b>", b_st), Paragraph("<b><font color='white'>TOTAL COFRADÍA</font></b>", b_st)], [Paragraph("Saldo Inicial de Apertura", b_st), Paragraph(f"{c_ini:,.2f} €", b_st), Paragraph(f"{b_ini:,.2f} €", b_st), Paragraph(f"{(c_ini + b_ini):,.2f} €", b_st)], [Paragraph("Total Ingresos del Ejercicio", b_st), Paragraph(f"+{ing_c:,.2f} €", b_st), Paragraph(f"+{ing_b:,.2f} €", b_st), Paragraph(f"+{t_ing:,.2f} €", b_st)], [Paragraph("Total Gastos del Ejercicio", b_st), Paragraph(f"-{gas_c:,.2f} €", b_st), Paragraph(f"-{gas_b:,.2f} €", b_st), Paragraph(f"-{t_gas:,.2f} €", b_st)], [Paragraph("<b>SALDO FINAL AL CIERRE (Traspasado a Nuevo Curso)</b>", b_st), Paragraph(f"<b>{c_fin:,.2f} €</b>", b_st), Paragraph(f"<b>{b_fin:,.2f} €</b>", b_st), Paragraph(f"<b>{(c_fin + b_fin):,.2f} €</b>", b_st)]]
+    res_data = [[Paragraph("<b><font color='white'>CONCEPTO DE TESORERÍA</font></b>", b_st), Paragraph("<b><font color='white'>CAJA FÍSICA</font></b>", b_st), Paragraph("<b><font color='white'>CUENTA BANCARIA</font></b>", b_st), Paragraph("<b><font color='white'>TOTAL COFRADÍA</font></b>", b_st)], [Paragraph("Saldo Inicial de Apertura", b_st), Paragraph(f"{fmt_eur(c_ini)}", b_st), Paragraph(f"{fmt_eur(b_ini)}", b_st), Paragraph(f"{fmt_eur((c_ini + b_ini))}", b_st)], [Paragraph("Total Ingresos del Ejercicio", b_st), Paragraph(f"+{fmt_eur(ing_c)}", b_st), Paragraph(f"+{fmt_eur(ing_b)}", b_st), Paragraph(f"+{fmt_eur(t_ing)}", b_st)], [Paragraph("Total Gastos del Ejercicio", b_st), Paragraph(f"-{fmt_eur(gas_c)}", b_st), Paragraph(f"-{fmt_eur(gas_b)}", b_st), Paragraph(f"-{fmt_eur(t_gas)}", b_st)], [Paragraph("<b>SALDO FINAL AL CIERRE (Traspasado a Nuevo Curso)</b>", b_st), Paragraph(f"<b>{fmt_eur(c_fin)}</b>", b_st), Paragraph(f"<b>{fmt_eur(b_fin)}</b>", b_st), Paragraph(f"<b>{fmt_eur((c_fin + b_fin))}</b>", b_st)]]
     tr = RLTable(res_data, colWidths=(280, 145, 145, 150)); tr.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('GRID', (0,0), (-1,-1), 0.6, colors.grey), ('PADDING', (0,0), (-1,-1), 6), ('LINEABOVE', (0,-1), (-1,-1), 1.5, burdeos)])); story.append(tr); story.append(Spacer(1, 18))
     story.append(Paragraph("<b>DETALLE COMPLETO DE MOVIMIENTOS DEL EJERCICIO CERRADO</b>", b_st)); story.append(Spacer(1, 6))
     t_datos = [[Paragraph("<b><font color='white'>Fecha</font></b>", n_st), Paragraph("<b><font color='white'>Tipo</font></b>", n_st), Paragraph("<b><font color='white'>Cuenta</font></b>", n_st), Paragraph("<b><font color='white'>Partida</font></b>", n_st), Paragraph("<b><font color='white'>Concepto / Detalle</font></b>", n_st), Paragraph("<b><font color='white'>Forma Pago</font></b>", n_st), Paragraph("<b><font color='white'>Importe</font></b>", n_st)]]
     for _, f in df.sort_values(by="id", ascending=True).iterrows():
-        v = f.get('Importe (€)'); v_str = f"-{v:,.2f} €" if f.get('Tipo') == 'Gasto' else f"{v:,.2f} €"
+        v = f.get('Importe (€)'); v_str = f"-{fmt_eur(v)}" if f.get('Tipo') == 'Gasto' else f"{fmt_eur(v)}"
         t_datos.append([Paragraph(str(f.get('Fecha'))[:16], n_st), Paragraph(str(f.get('Tipo')), n_st), Paragraph(str(f.get('Cuenta')), n_st), Paragraph(str(f.get('Partida'))[:26], n_st), Paragraph(str(f.get('Concepto'))[:52], n_st), Paragraph(str(f.get('Forma Pago')), n_st), Paragraph(v_str, n_st)])
     tm = RLTable(t_datos, colWidths=(75, 45, 45, 120, 250, 115, 70)); tm.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('PADDING', (0,0), (-1,-1), 4), ('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')])); story.append(tm); story.append(Spacer(1, 35))
     tf = RLTable([[Paragraph("<b>___________________________</b><br/>Vº Bº El Hermano Mayor", ParagraphStyle('F1', alignment=1, fontSize=9)), Paragraph("<b>___________________________</b><br/>El Mayordomo", ParagraphStyle('F2', alignment=1, fontSize=9)), Paragraph("<b>___________________________</b><br/>El Secretario", ParagraphStyle('F3', alignment=1, fontSize=9))]], colWidths=(240, 240, 240)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
@@ -157,9 +164,9 @@ def generar_pdf_presupuesto(df, tipo_comp):
     for idx, f in df.iterrows():
         es_tot = (idx == len(df) - 1)
         p_txt = f"<b>{f.get('Partida')}</b>" if es_tot else str(f.get('Partida'))
-        pr_txt = f"<b>{f.get('Presupuestado (€)'):,.2f} €</b>" if es_tot else f"{f.get('Presupuestado (€)'):,.2f} €"
-        ej_txt = f"<b>{f.get('Ejecutado (€)'):,.2f} €</b>" if es_tot else f"{f.get('Ejecutado (€)'):,.2f} €"
-        df_txt = f"<b>{f.get('Diferencia (€)'):,.2f} €</b>" if es_tot else f"{f.get('Diferencia (€)'):,.2f} €"
+        pr_txt = f"<b>{fmt_eur(f.get('Presupuestado (€)'))}</b>" if es_tot else f"{fmt_eur(f.get('Presupuestado (€)'))}"
+        ej_txt = f"<b>{fmt_eur(f.get('Ejecutado (€)'))}</b>" if es_tot else f"{fmt_eur(f.get('Ejecutado (€)'))}"
+        df_txt = f"<b>{fmt_eur(f.get('Diferencia (€)'))}</b>" if es_tot else f"{fmt_eur(f.get('Diferencia (€)'))}"
         t_datos.append([Paragraph(p_txt, n_st), Paragraph(pr_txt, n_st), Paragraph(ej_txt, n_st), Paragraph(df_txt, n_st)])
     t = RLTable(t_datos, colWidths=(230, 100, 100, 100)); t.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('PADDING', (0,0), (-1,-1), 6), ('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('LINEABOVE', (0,-1), (-1,-1), 1.5, burdeos)])); story.append(t); story.append(Spacer(1, 45))
     tf = RLTable([[Paragraph("<b>___________________________</b><br/>Vº Bº El Hermano Mayor", ParagraphStyle('F1', alignment=1, fontSize=9)), Paragraph("<b>___________________________</b><br/>El Mayordomo", ParagraphStyle('F2', alignment=1, fontSize=9))]], colWidths=(265, 265)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
@@ -181,16 +188,16 @@ def generar_pdf_presupuesto_global(df_ing, df_gas):
         for idx, f in df_sec.iterrows():
             es_tot = (idx == len(df_sec) - 1)
             p_txt = f"<b>{f.get('Partida')}</b>" if es_tot else str(f.get('Partida'))
-            pr_txt = f"<b>{f.get('Presupuestado (€)'):,.2f} €</b>" if es_tot else f"{f.get('Presupuestado (€)'):,.2f} €"
-            ej_txt = f"<b>{f.get('Ejecutado (€)'):,.2f} €</b>" if es_tot else f"{f.get('Ejecutado (€)'):,.2f} €"
-            df_txt = f"<b>{f.get('Diferencia (€)'):,.2f} €</b>" if es_tot else f"{f.get('Diferencia (€)'):,.2f} €"
+            pr_txt = f"<b>{fmt_eur(f.get('Presupuestado (€)'))}</b>" if es_tot else f"{fmt_eur(f.get('Presupuestado (€)'))}"
+            ej_txt = f"<b>{fmt_eur(f.get('Ejecutado (€)'))}</b>" if es_tot else f"{fmt_eur(f.get('Ejecutado (€)'))}"
+            df_txt = f"<b>{fmt_eur(f.get('Diferencia (€)'))}</b>" if es_tot else f"{fmt_eur(f.get('Diferencia (€)'))}"
             t_datos.append([Paragraph(p_txt, n_st), Paragraph(pr_txt, n_st), Paragraph(ej_txt, n_st), Paragraph(df_txt, n_st)])
         t = RLTable(t_datos, colWidths=(230, 100, 100, 100)); t.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('PADDING', (0,0), (-1,-1), 4), ('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('LINEABOVE', (0,-1), (-1,-1), 1.2, burdeos)])); story.append(t); story.append(Spacer(1, 12))
     ing_p = float(df_ing.iloc[-1].get('Presupuestado (€)')); ing_e = float(df_ing.iloc[-1].get('Ejecutado (€)'))
     gas_p = float(df_gas.iloc[-1].get('Presupuestado (€)')); gas_e = float(df_gas.iloc[-1].get('Ejecutado (€)'))
     res_p = ing_p - gas_p; res_e = ing_e - gas_e; res_d = res_e - res_p
     story.append(Paragraph("<b>3. RESULTADO PRESUPUESTARIO GLOBAL (INGRESOS - GASTOS)</b>", b_st)); story.append(Spacer(1, 4))
-    t_res = [[Paragraph("<b><font color='white'>CONCEPTO</font></b>", n_st), Paragraph("<b><font color='white'>PRESUPUESTADO</font></b>", n_st), Paragraph("<b><font color='white'>EJECUTADO</font></b>", n_st), Paragraph("<b><font color='white'>DESVIACIÓN</font></b>", n_st)], [Paragraph("<b>SUPERÁVIT / DÉFICIT DEL EJERCICIO</b>", n_st), Paragraph(f"<b>{res_p:,.2f} €</b>", n_st), Paragraph(f"<b>{res_e:,.2f} €</b>", n_st), Paragraph(f"<b>{res_d:,.2f} €</b>", n_st)]]
+    t_res = [[Paragraph("<b><font color='white'>CONCEPTO</font></b>", n_st), Paragraph("<b><font color='white'>PRESUPUESTADO</font></b>", n_st), Paragraph("<b><font color='white'>EJECUTADO</font></b>", n_st), Paragraph("<b><font color='white'>DESVIACIÓN</font></b>", n_st)], [Paragraph("<b>SUPERÁVIT / DÉFICIT DEL EJERCICIO</b>", n_st), Paragraph(f"<b>{fmt_eur(res_p)}</b>", n_st), Paragraph(f"<b>{fmt_eur(res_e)}</b>", n_st), Paragraph(f"<b>{fmt_eur(res_d)}</b>", n_st)]]
     tr = RLTable(t_res, colWidths=(230, 100, 100, 100)); tr.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('PADDING', (0,0), (-1,-1), 5), ('GRID', (0,0), (-1,-1), 0.6, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')])); story.append(tr); story.append(Spacer(1, 25))
     tf = RLTable([[Paragraph("<b>___________________________</b><br/>Vº Bº El Hermano Mayor", ParagraphStyle('F1', alignment=1, fontSize=8)), Paragraph("<b>___________________________</b><br/>El Mayordomo", ParagraphStyle('F2', alignment=1, fontSize=8)), Paragraph("<b>___________________________</b><br/>El Secretario", ParagraphStyle('F3', alignment=1, fontSize=8))]], colWidths=(176, 176, 176)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
     doc.build(story, onFirstPage=marca_agua_vertical, onLaterPages=marca_agua_vertical); buf.seek(0); return buf
@@ -290,20 +297,20 @@ def generar_informe_arzobispado(df_global, dict_pres):
             story.append(Spacer(1, 8))
             t_g = [[Paragraph("<b>GASTOS</b>", n_cen), "", ""]]
             for c, n in gastos_grupos:
-                t_g.append([Paragraph(f"<b>{c}</b>", n_cen), Paragraph(n, n_st), Paragraph(f"{subgrupos_data[c]['r']:,.2f} €", n_der)])
-            t_g.append(["", Paragraph("<b>TOTAL GASTOS</b>", n_der), Paragraph(f"<b>{tot_gas:,.2f} €</b>", n_der)])
+                t_g.append([Paragraph(f"<b>{c}</b>", n_cen), Paragraph(n, n_st), Paragraph(f"{fmt_eur(subgrupos_data[c]['r'])}", n_der)])
+            t_g.append(["", Paragraph("<b>TOTAL GASTOS</b>", n_der), Paragraph(f"<b>{fmt_eur(tot_gas)}</b>", n_der)])
             tbl_g = RLTable(t_g, colWidths=(26, 178, 64))
             tbl_g.setStyle(TableStyle([('SPAN', (0,0), (-1,0)), ('BACKGROUND', (0,0), (-1,0), gris_cab), ('GRID', (0,0), (-1,-2), 0.5, colors.black), ('GRID', (2,-1), (2,-1), 0.8, colors.black), ('PADDING', (0,0), (-1,-1), 3.8), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')]))
             t_io = [[Paragraph("<b>INGRESOS ORDINARIOS</b>", n_cen), "", ""]]
             for c, n in ing_ord_grupos:
-                t_io.append([Paragraph(f"<b>{c}</b>", n_cen), Paragraph(n, n_st), Paragraph(f"{subgrupos_data[c]['r']:,.2f} €", n_der)])
-            t_io.append(["", Paragraph("<b>TOTAL INGRESOS ORDINARIOS</b>", n_der), Paragraph(f"<b>{tot_ing_ord:,.2f} €</b>", n_der)])
+                t_io.append([Paragraph(f"<b>{c}</b>", n_cen), Paragraph(n, n_st), Paragraph(f"{fmt_eur(subgrupos_data[c]['r'])}", n_der)])
+            t_io.append(["", Paragraph("<b>TOTAL INGRESOS ORDINARIOS</b>", n_der), Paragraph(f"<b>{fmt_eur(tot_ing_ord)}</b>", n_der)])
             tbl_io = RLTable(t_io, colWidths=(26, 178, 64))
             tbl_io.setStyle(TableStyle([('SPAN', (0,0), (-1,0)), ('BACKGROUND', (0,0), (-1,0), gris_cab), ('GRID', (0,0), (-1,-2), 0.5, colors.black), ('GRID', (2,-1), (2,-1), 0.8, colors.black), ('PADDING', (0,0), (-1,-1), 3.8), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')]))
             t_ino = [[Paragraph("<b>INGRESOS NO ORDINARIOS</b>", n_cen), "", ""]]
             for c, n in ing_no_ord_grupos:
-                t_ino.append([Paragraph(f"<b>{c}</b>", n_cen), Paragraph(n, n_st), Paragraph(f"{subgrupos_data[c]['r']:,.2f} €", n_der)])
-            t_ino.append(["", Paragraph("<b>TOTAL INGRESOS NO ORDINARIOS</b>", n_der), Paragraph(f"<b>{tot_ing_no:,.2f} €</b>", n_der)])
+                t_ino.append([Paragraph(f"<b>{c}</b>", n_cen), Paragraph(n, n_st), Paragraph(f"{fmt_eur(subgrupos_data[c]['r'])}", n_der)])
+            t_ino.append(["", Paragraph("<b>TOTAL INGRESOS NO ORDINARIOS</b>", n_der), Paragraph(f"<b>{fmt_eur(tot_ing_no)}</b>", n_der)])
             tbl_ino = RLTable(t_ino, colWidths=(26, 178, 64))
             tbl_ino.setStyle(TableStyle([('SPAN', (0,0), (-1,0)), ('BACKGROUND', (0,0), (-1,0), gris_cab), ('GRID', (0,0), (-1,-2), 0.5, colors.black), ('GRID', (2,-1), (2,-1), 0.8, colors.black), ('PADDING', (0,0), (-1,-1), 3.8), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')]))
             col_der_stack = RLTable([[tbl_io], [Spacer(1, 14)], [tbl_ino]], colWidths=(268,))
@@ -312,10 +319,10 @@ def generar_informe_arzobispado(df_global, dict_pres):
             t_paralelo.setStyle(TableStyle([('VALIGN', (0,0), (-1,-1), 'TOP'), ('LEFTPADDING', (0,0), (-1,-1), 0), ('RIGHTPADDING', (0,0), (-1,-1), 0)]))
             story.append(t_paralelo); story.append(Spacer(1, 16))
             t_cuadre = [
-                [Paragraph("<b>Resultado del Ejercicio anterior</b>", n_st), Paragraph(f"<b>{(caja_ini + banco_ini):,.2f} €</b>", n_der)],
-                [Paragraph("<b>Total de ingresos</b> (ordinarios + no ordinarios)", n_st), Paragraph(f"<b>{tot_ing_gen:,.2f} €</b>", n_der)],
-                [Paragraph("<b>Total de gastos</b>", n_st), Paragraph(f"<b>{tot_gas:,.2f} €</b>", n_der)],
-                [Paragraph("<b>Resultado</b> (resultado ejercicio anterior + total ingresos - total gastos)", n_st), Paragraph(f"<b>{(caja_ini + banco_ini + tot_ing_gen - tot_gas):,.2f} €</b>", n_der)]
+                [Paragraph("<b>Resultado del Ejercicio anterior</b>", n_st), Paragraph(f"<b>{fmt_eur((caja_ini + banco_ini))}</b>", n_der)],
+                [Paragraph("<b>Total de ingresos</b> (ordinarios + no ordinarios)", n_st), Paragraph(f"<b>{fmt_eur(tot_ing_gen)}</b>", n_der)],
+                [Paragraph("<b>Total de gastos</b>", n_st), Paragraph(f"<b>{fmt_eur(tot_gas)}</b>", n_der)],
+                [Paragraph("<b>Resultado</b> (resultado ejercicio anterior + total ingresos - total gastos)", n_st), Paragraph(f"<b>{fmt_eur((caja_ini + banco_ini + tot_ing_gen - tot_gas))}</b>", n_der)]
             ]
             tc_tbl = RLTable(t_cuadre, colWidths=(460, 90))
             tc_tbl.setStyle(TableStyle([('BOX', (0,0), (-1,-1), 1.2, colors.black), ('GRID', (1,0), (1,-1), 0.6, colors.black), ('BACKGROUND', (0,3), (-1,3), gris_suave), ('PADDING', (0,0), (-1,-1), 5)]))
@@ -324,11 +331,11 @@ def generar_informe_arzobispado(df_global, dict_pres):
             t_dg = [[Paragraph("<b>GASTOS</b>", n_cen), "", Paragraph("<b>Importe</b>", n_cen)]]
             est_dg = list(); r_i = 1
             for c2, nom2 in gastos_grupos:
-                t_dg.append([Paragraph(f"<b>{c2} - {nom2}</b>", n_st), "", Paragraph(f"<b>{subgrupos_data[c2]['r']:,.2f} €</b>", n_der)])
+                t_dg.append([Paragraph(f"<b>{c2} - {nom2}</b>", n_st), "", Paragraph(f"<b>{fmt_eur(subgrupos_data[c2]['r'])}</b>", n_der)])
                 est_dg.append(('SPAN', (0, r_i), (1, r_i))); est_dg.append(('BACKGROUND', (0, r_i), (-1, r_i), gris_suave)); r_i += 1
                 for hc, hn, hv in subgrupos_data[c2]["hijos"]:
-                    t_dg.append([Paragraph(f"<b>{hc}</b>", n_cen), Paragraph(hn, n_st), Paragraph(f"{hv:,.2f} €", n_der)]); r_i += 1
-            t_dg.append(["", Paragraph("<b>TOTAL GASTOS</b>", n_der), Paragraph(f"<b>{tot_gas:,.2f} €</b>", n_der)])
+                    t_dg.append([Paragraph(f"<b>{hc}</b>", n_cen), Paragraph(hn, n_st), Paragraph(f"{fmt_eur(hv)}", n_der)]); r_i += 1
+            t_dg.append(["", Paragraph("<b>TOTAL GASTOS</b>", n_der), Paragraph(f"<b>{fmt_eur(tot_gas)}</b>", n_der)])
             est_dg.append(('BACKGROUND', (1, r_i), (-1, r_i), gris_cab))
             tdg_tbl = RLTable(t_dg, colWidths=(42, 428, 80))
             tdg_tbl.setStyle(TableStyle([('SPAN', (0,0), (1,0)), ('BACKGROUND', (0,0), (-1,0), gris_cab), ('GRID', (0,0), (-1,-1), 0.4, colors.black), ('PADDING', (0,0), (-1,-1), 2.6)] + est_dg))
@@ -338,22 +345,22 @@ def generar_informe_arzobispado(df_global, dict_pres):
             est_di = list(); r_i = 1
             for titulo_sub, lista_sub, tot_sub in [("ORDINARIOS", ing_ord_grupos, tot_ing_ord), ("NO ORDINARIOS", ing_no_ord_grupos, tot_ing_no)]:
                 for c2, nom2 in lista_sub:
-                    t_di.append([Paragraph(f"<b>{c2} - {nom2}</b>", n_st), "", Paragraph(f"<b>{subgrupos_data[c2]['r']:,.2f} €</b>", n_der)])
+                    t_di.append([Paragraph(f"<b>{c2} - {nom2}</b>", n_st), "", Paragraph(f"<b>{fmt_eur(subgrupos_data[c2]['r'])}</b>", n_der)])
                     est_di.append(('SPAN', (0, r_i), (1, r_i))); est_di.append(('BACKGROUND', (0, r_i), (-1, r_i), gris_suave)); r_i += 1
                     for hc, hn, hv in subgrupos_data[c2]["hijos"]:
-                        t_di.append([Paragraph(f"<b>{hc}</b>", n_cen), Paragraph(hn, n_st), Paragraph(f"{hv:,.2f} €", n_der)]); r_i += 1
-                t_di.append(["", Paragraph(f"<b>TOTAL INGRESOS {titulo_sub}</b>", n_der), Paragraph(f"<b>{tot_sub:,.2f} €</b>", n_der)])
+                        t_di.append([Paragraph(f"<b>{hc}</b>", n_cen), Paragraph(hn, n_st), Paragraph(f"{fmt_eur(hv)}", n_der)]); r_i += 1
+                t_di.append(["", Paragraph(f"<b>TOTAL INGRESOS {titulo_sub}</b>", n_der), Paragraph(f"<b>{fmt_eur(tot_sub)}</b>", n_der)])
                 est_di.append(('BACKGROUND', (1, r_i), (-1, r_i), gris_cab)); r_i += 1
-            t_di.append(["", Paragraph("<b>TOTAL INGRESOS (ORDINARIOS + NO ORDINARIOS)</b>", n_der), Paragraph(f"<b>{tot_ing_gen:,.2f} €</b>", n_der)])
+            t_di.append(["", Paragraph("<b>TOTAL INGRESOS (ORDINARIOS + NO ORDINARIOS)</b>", n_der), Paragraph(f"<b>{fmt_eur(tot_ing_gen)}</b>", n_der)])
             est_di.append(('BACKGROUND', (1, r_i), (-1, r_i), gris_cab))
             tdi_tbl = RLTable(t_di, colWidths=(42, 428, 80))
             tdi_tbl.setStyle(TableStyle([('SPAN', (0,0), (1,0)), ('BACKGROUND', (0,0), (-1,0), gris_cab), ('GRID', (0,0), (-1,-1), 0.4, colors.black), ('PADDING', (0,0), (-1,-1), 2.6)] + est_di))
             story.append(tdi_tbl); story.append(Spacer(1, 14))
             t_cuadre2 = [
-                [Paragraph("<b>Resultado del Ejercicio anterior</b>", n_st), Paragraph(f"<b>{(caja_ini + banco_ini):,.2f} €</b>", n_der)],
-                [Paragraph("<b>Total de ingresos</b> (ordinarios + no ordinarios)", n_st), Paragraph(f"<b>{tot_ing_gen:,.2f} €</b>", n_der)],
-                [Paragraph("<b>Total de gastos</b>", n_st), Paragraph(f"<b>{tot_gas:,.2f} €</b>", n_der)],
-                [Paragraph("<b>Resultado</b> (resultado ejercicio anterior + total ingresos - total gastos)", n_st), Paragraph(f"<b>{(caja_ini + banco_ini + tot_ing_gen - tot_gas):,.2f} €</b>", n_der)]
+                [Paragraph("<b>Resultado del Ejercicio anterior</b>", n_st), Paragraph(f"<b>{fmt_eur((caja_ini + banco_ini))}</b>", n_der)],
+                [Paragraph("<b>Total de ingresos</b> (ordinarios + no ordinarios)", n_st), Paragraph(f"<b>{fmt_eur(tot_ing_gen)}</b>", n_der)],
+                [Paragraph("<b>Total de gastos</b>", n_st), Paragraph(f"<b>{fmt_eur(tot_gas)}</b>", n_der)],
+                [Paragraph("<b>Resultado</b> (resultado ejercicio anterior + total ingresos - total gastos)", n_st), Paragraph(f"<b>{fmt_eur((caja_ini + banco_ini + tot_ing_gen - tot_gas))}</b>", n_der)]
             ]
             tc_tbl2 = RLTable(t_cuadre2, colWidths=(460, 90))
             tc_tbl2.setStyle(TableStyle([('BOX', (0,0), (-1,-1), 1.2, colors.black), ('GRID', (1,0), (1,-1), 0.6, colors.black), ('BACKGROUND', (0,3), (-1,3), gris_suave), ('PADDING', (0,0), (-1,-1), 5)]))

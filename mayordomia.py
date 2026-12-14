@@ -21,6 +21,9 @@ def fmt_eur(valor):
         v = 0.0
     return f"{v:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
 
+def aviso_ok(mensaje):
+    st.session_state["mensaje_ok"] = mensaje
+
 def partida_vinculada_palacio(tipo, nombre):
     coincidencia = _re_palacio.match(r"^([A-Z]{2})([0-9]*)\s*-\s*(.+)$", str(nombre or "").strip())
     return bool(coincidencia and coincidencia.group(1) in GRUPOS_PALACIO.get(tipo, set()) and coincidencia.group(3).strip())
@@ -45,7 +48,7 @@ if os.path.exists("escudo.png"):
     with open("escudo.png", "rb") as _f:
         _ico_b64 = base64.b64encode(_f.read()).decode()
     st.markdown(f'<link rel="apple-touch-icon" href="data:image/png;base64,{_ico_b64}"><link rel="icon" sizes="192x192" href="data:image/png;base64,{_ico_b64}">', unsafe_allow_html=True)
-st.markdown("<style>.main { background-color: #FDFCFB; } h1, h2, h3 { color: #800020 !important; font-family: 'Georgia', serif; } .stButton>button { background-color: #800020; color: white; border-radius: 4px; border: none; font-weight: bold; } .stButton>button:hover { background-color: #5C0017; color: white; } div[data-testid='stMetricValue'] { font-size: 26px; font-weight: bold; color: #800020; } div[data-testid='stMetricLabel'] { font-size: 13px; font-weight: 600; color: #4B5563; } div[data-testid='stMetric'] { background: #FFFFFF; border: 1px solid #E7DDD8; border-top: 3px solid #800020; border-radius: 10px; padding: 12px 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); } div[data-testid='stTabs'] button { font-weight: 700; } .stRadio>label { font-weight: bold; }</style>", unsafe_allow_html=True)
+st.markdown("<style>.main { background-color: #FDFCFB; } h1, h2, h3 { color: #800020 !important; font-family: 'Georgia', serif; } .stButton>button { background-color: #800020; color: white; border-radius: 4px; border: none; font-weight: bold; } .stButton>button:hover { background-color: #5C0017; color: white; } div[data-testid='stMetricValue'] { font-size: 26px; font-weight: bold; color: #800020; } div[data-testid='stMetricLabel'] { font-size: 13px; font-weight: 600; color: #4B5563; } div[data-testid='stMetric'] { background: #FFFFFF; border: 1px solid #E7DDD8; border-top: 3px solid #800020; border-radius: 10px; padding: 12px 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); } div[data-testid='stTabs'] button { font-weight: 700; } .stButton>button { min-height: 44px; } .stRadio>label { font-weight: bold; }</style>", unsafe_allow_html=True)
 
 if "autenticado" not in st.session_state:
     st.session_state.autenticado = False
@@ -95,7 +98,7 @@ def mostrar_panel_respaldos(df_global):
     if es_solo_lectura:
         st.caption("La copia integral y la restauración solo están disponibles para Mayordomía.")
     else:
-        st.download_button(label="📦 DESCARGAR BACKUP INTEGRAL (.ZIP CON TICKETS)", data=generar_backup_zip(), file_name=f"Backup_Integral_Desamparados_{ahora_madrid().strftime('%Y%m%d_%H%M')}.zip", mime="application/zip", use_container_width=True)
+        st.download_button(label="📦 DESCARGAR BACKUP INTEGRAL (.ZIP CON TICKETS)", data=generar_backup_zip(), on_click=lambda: ejecutar_turso_http("INSERT OR REPLACE INTO config_sistema (clave, valor) VALUES ('ultima_copia_integral', ?)", (ahora_madrid().strftime("%Y-%m-%d"),)), file_name=f"Backup_Integral_Desamparados_{ahora_madrid().strftime('%Y%m%d_%H%M')}.zip", mime="application/zip", use_container_width=True)
     st.download_button(label="📊 Exportar Solo Movimientos (.XLSX)", data=generar_excel(df_global), file_name=f"Movimientos_Mayordomia_{ahora_madrid().strftime('%Y%m%d')}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
     with st.expander("⏪ Restaurar Base de Datos desde Backup (.ZIP)", expanded=False):
         st.warning("⚠️ Atención: Al restaurar un archivo .ZIP se reemplazarán todos los datos actuales por los de la copia.")
@@ -106,7 +109,7 @@ def mostrar_panel_respaldos(df_global):
                 try:
                     restaurar_backup_zip(zip_subido)
                     registrar_auditoria(quien_opera, "RESTAURACIÓN COPIA", "Base de datos restaurada desde copia ZIP")
-                    st.success("¡Base de datos y tickets restaurados correctamente!"); st.rerun()
+                    aviso_ok("✅ Copia restaurada correctamente."); st.rerun()
                 except Exception as e:
                     st.error(f"Error al restaurar el backup: {e}")
     st.markdown("---")
@@ -118,7 +121,7 @@ def mostrar_panel_respaldos(df_global):
             for _, rp in df_pap.iterrows():
                 pid_b = rp.get("id")
                 with st.container(border=True):
-                    st.markdown(f"**#{pid_b}** | {html.escape(str(rp.get('partida')))} — {html.escape(str(rp.get('concepto')))} (**{float(rp.get('importe')):,.2f} €**)<br/><small style='color:gray;'>{html.escape(str(rp.get('fecha')))} | {html.escape(str(rp.get('origen_destino')))}</small>", unsafe_allow_html=True)
+                    st.markdown(f"**#{pid_b}** | {html.escape(str(rp.get('partida')))} — {html.escape(str(rp.get('concepto')))} (**{fmt_eur(float(rp.get('importe')))}**)<br/><small style='color:gray;'>{html.escape(str(rp.get('fecha')))} | {html.escape(str(rp.get('origen_destino')))}</small>", unsafe_allow_html=True)
                     b_res, b_del = st.columns(2)
                     if b_res.button("♻️ Restaurar", key=f"rest_{pid_b}", use_container_width=True, disabled=es_solo_lectura):
                         restaurar_registro(pid_b); registrar_auditoria(quien_opera, "RESTAURAR ASIENTO", f"Restaurado asiento #{pid_b} desde papelera"); st.rerun()
@@ -160,7 +163,7 @@ def dibujar_tabla_movimientos(df_f):
             txt_fac = f" <span style='color:#4b5563; font-size:11.5px; background:#f3f4f6; padding:1px 5px; border-radius:3px;'>Doc: {html.escape(r_fac)}</span>" if r_fac else ""
             cb.markdown(f"**{html.escape(str(r_par))}**{txt_prov}{txt_fac} - {html.escape(str(r_con))}{txt_p}<br/><small style='color:gray;'>{html.escape(str(r_fec))} | {html.escape(str(r_pag))} ({html.escape(str(r_cue))})</small>", unsafe_allow_html=True)
             c_val = "green" if r_tipo == 'Ingreso' else "red"
-            cc.markdown(f"<h4 style='color:{c_val}; margin:0;'>{r_imp:,.2f} €</h4>", unsafe_allow_html=True)
+            cc.markdown(f"<h4 style='color:{c_val}; margin:0;'>{fmt_eur(r_imp)}</h4>", unsafe_allow_html=True)
             
             txt_b = "📥 Preparar Justificante" if r_tipo == 'Ingreso' else "📄 Preparar Recibí"
             if cd.button(txt_b, key=f"prep_pdf_{r_id}", use_container_width=True):
@@ -208,7 +211,7 @@ def dibujar_tabla_traspasos(df_t):
             cx, cy, cz = st.columns((1.2, 5.8, 3.0))
             cx.markdown(f"**🔄 #{t_id}**")
             cy.markdown(f"**Traspaso de Fondos:** {html.escape(str(t_con))}<br/><small style='color:gray;'>{html.escape(str(t_fec))} | Origen: <b>{html.escape(str(t_ori))}</b> &rarr; Destino: <b>{html.escape(str(t_des))}</b></small>", unsafe_allow_html=True)
-            cz.markdown(f"<h4 style='color:#b45309; margin:0; text-align:right;'>{t_imp:,.2f} €</h4>", unsafe_allow_html=True)
+            cz.markdown(f"<h4 style='color:#b45309; margin:0; text-align:right;'>{fmt_eur(t_imp)}</h4>", unsafe_allow_html=True)
 
     st.markdown("---")
     with st.expander("✏️ Editar o Eliminar un Traspaso Interno (por Nº #)", expanded=False):
@@ -321,9 +324,9 @@ st.markdown("---")
 # 3. Si es móvil, se muestra la vista móvil simplificada y se detiene aquí la carga
 if modo_movil:
     cm1, cm2 = st.columns(2)
-    cm1.metric("🏪 Caja Física", f"{s_caja:,.2f} €")
-    cm2.metric("🏦 Banco", f"{s_banco:,.2f} €")
-    st.markdown(f"**💰 Total Cofradía:** `{(s_caja + s_banco):,.2f} €`")
+    cm1.metric("🏪 Caja Física", f"{fmt_eur(s_caja)}")
+    cm2.metric("🏦 Banco", f"{fmt_eur(s_banco)}")
+    st.markdown(f"**💰 Total Cofradía:** `{fmt_eur((s_caja + s_banco))}`")
     st.markdown("---")
     st.markdown("#### ⚡ Apunte Rápido desde Móvil")
     m_tipo = st.radio("Operación:", ["Gasto", "Ingreso"], horizontal=True, key="m_tipo")
@@ -359,13 +362,28 @@ if modo_movil:
                 for _k in ("m_prov", "m_fac", "m_con", "m_imp", "m_foto"):
                     st.session_state.pop(_k, None)
                 st.cache_data.clear()
-                st.success("¡Apunte registrado en la nube!"); st.rerun()
+                aviso_ok("✅ Apunte registrado correctamente."); st.rerun()
     st.markdown("---")
+    with st.expander("🍻 Cierre rápido de La Taskilla Sixtina", expanded=False):
+        _tm_acto = st.text_input("Acto / fecha del cierre:", value="Taskilla Sixtina", key="tm_acto")
+        _tm_ef = st.number_input("Efectivo contado en caja (€):", min_value=0.0, step=1.0, format="%.2f", key="tm_ef")
+        _tm_tpv = st.number_input("Cobros tarjeta / Bizum (€):", min_value=0.0, step=1.0, format="%.2f", key="tm_tpv")
+        _tm_gas = st.number_input("Gastos pagados de caja (€):", min_value=0.0, step=1.0, format="%.2f", key="tm_gas")
+        if st.button("✅ ASENTAR CIERRE TASKILLA", use_container_width=True, disabled=es_solo_lectura, key="taskilla_movil"):
+            _conn = conectar_bd(); _cur = _conn.cursor(); _fecha = ahora_madrid().strftime("%Y-%m-%d %H:%M")
+            if _tm_ef > 0:
+                _cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Ingreso', 'Caja', 'IH2 - Otros ingresos de actividades económicas', '', '', ?, 'Efectivo', ?, '', 0, 0)", (_fecha, f"Cierre Taskilla {_tm_acto}", _tm_ef))
+            if _tm_tpv > 0:
+                _cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Ingreso', 'Banco', 'IH2 - Otros ingresos de actividades económicas', '', '', ?, 'Tarjeta / TPV', ?, '', 0, 0)", (_fecha, f"Cierre Taskilla {_tm_acto} (tarjeta/Bizum)", _tm_tpv))
+            if _tm_gas > 0:
+                _cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Gasto', 'Caja', 'QH9 - Otros suministros y conservación', '', '', ?, 'Efectivo', ?, '', 0, 0)", (_fecha, f"Gastos Taskilla {_tm_acto}", _tm_gas))
+            _conn.commit(); _conn.sync(); registrar_auditoria(quien_opera, "CIERRE TASKILLA MÓVIL", f"{_tm_acto}: efectivo {_tm_ef:.2f} €, tarjeta {_tm_tpv:.2f} €, gastos {_tm_gas:.2f} €")
+            st.cache_data.clear(); aviso_ok("✅ Cierre de La Taskilla asentado."); st.rerun()
     st.markdown("##### 🕒 Últimos 5 movimientos")
     if not df_global.empty:
         for _, r_m in df_global.head(5).iterrows():
             col_ic = "🟢" if r_m.get('Tipo') == 'Ingreso' else "🔴"
-            st.markdown(f"{col_ic} **{r_m.get('Importe (€)'):,.2f} €** — {html.escape(str(r_m.get('Partida')))} ({html.escape(str(r_m.get('Concepto')))}) <br/><small style='color:gray;'>{html.escape(str(r_m.get('Fecha')))} | {html.escape(str(r_m.get('Cuenta')))}</small>", unsafe_allow_html=True)
+            st.markdown(f"{col_ic} **{fmt_eur(r_m.get('Importe (€)'))}** — {html.escape(str(r_m.get('Partida')))} ({html.escape(str(r_m.get('Concepto')))}) <br/><small style='color:gray;'>{html.escape(str(r_m.get('Fecha')))} | {html.escape(str(r_m.get('Cuenta')))}</small>", unsafe_allow_html=True)
     st.stop()
 
 es_solo_lectura = st.session_state.get("solo_lectura", True)
@@ -400,6 +418,20 @@ if not df_global.empty and "Pendiente" in df_global.columns:
 _p1, _p2 = st.columns(2)
 _p1.metric("⏳ Pendiente de cobro", fmt_eur(_pend_cobro))
 _p2.metric("⏳ Pendiente de pago", fmt_eur(_pend_pago))
+if st.session_state.get("mensaje_ok"):
+    st.success(st.session_state.pop("mensaje_ok"))
+    st.toast("Hecho correctamente", icon="✅")
+if not es_solo_lectura:
+    try:
+        _df_copia = leer_tabla_turso("SELECT valor FROM config_sistema WHERE clave = 'ultima_copia_integral'")
+        _ult_copia = str(_df_copia.iloc[0]["valor"])[:10] if not _df_copia.empty else ""
+        _dias_copia = (date.today() - date.fromisoformat(_ult_copia)).days if _ult_copia else 999
+    except Exception:
+        _ult_copia, _dias_copia = "", 999
+    if _dias_copia >= 30:
+        st.warning("🛡️ Hace más de 30 días de la última copia integral registrada. Descárgala en Configuración y Respaldos y guárdala fuera de la app.")
+    else:
+        st.caption(f"🛡️ Última copia integral registrada: {_ult_copia}")
 st.caption(f"👤 Sesión iniciada como: **{quien_opera}** ({'Solo Lectura' if es_solo_lectura else 'Control Total Mayordomía'})")
 st.markdown("---")
 # --- FIN DE LA CABECERA ---
@@ -447,7 +479,7 @@ def procesar_panel_remesas(archivo_excel):
         st.error(f"No se importará nada. Revisa las filas del Excel: {errores}")
     if duplicadas:
         st.warning(f"Referencias ya registradas o repetidas, se omitirán: {', '.join(duplicadas)}")
-    st.caption(f"Cuotas nuevas listas para importar: {len(filas)} · Total: {sum(f[3] for f in filas):,.2f} €. El IBAN no se guarda en la contabilidad.")
+    st.caption(f"Cuotas nuevas listas para importar: {len(filas)} · Total: {fmt_eur(sum(f[3] for f in filas))}. El IBAN no se guarda en la contabilidad.")
     if st.button("🏦 Importar cuotas pagadas de la remesa", use_container_width=True, disabled=es_solo_lectura or bool(errores) or not filas, key="btn_importar_remesa"):
         if comprobar_bloqueo_concurrencia(quien_opera):
             st.warning("Otro usuario está operando en este momento. Espera unos segundos.")
@@ -460,7 +492,7 @@ def procesar_panel_remesas(archivo_excel):
                 (fecha_r, partida_remesa, hermano, referencia, f"Cuota remesa {referencia}", importe_r),
             )
         conn_r.commit(); conn_r.sync()
-        registrar_auditoria(quien_opera, "IMPORTACIÓN REMESA", f"Importadas {len(filas)} cuotas por {sum(f[3] for f in filas):,.2f} €")
+        registrar_auditoria(quien_opera, "IMPORTACIÓN REMESA", f"Importadas {len(filas)} cuotas por {fmt_eur(sum(f[3] for f in filas))}")
         st.cache_data.clear()
         st.success(f"Remesa importada: {len(filas)} cuotas.")
         st.rerun()
@@ -525,7 +557,7 @@ with p_reg:
                 registrar_auditoria(quien_opera, "NUEVO ASIENTO", f"{tipo} de {float(importe):.2f} € en {cuenta} ({partida} - {concepto[:40]})")
                 st.session_state["form_registro_version"] = _fv + 1
                 st.cache_data.clear()
-                st.success("Asiento grabado en la nube."); st.rerun()
+                aviso_ok("✅ Asiento grabado correctamente."); st.rerun()
 
     st.markdown("---")
     with st.expander("🍻 Cierre Rápido de Ambigú 'Taskilla Sixtina' (Asiento Automático del Día)", expanded=False):
@@ -578,7 +610,7 @@ with p_reg:
                     registrar_auditoria(quien_opera, "CIERRE TASKILLA", f"Arqueo {desc_acto} (Efec: {float(tsk_efectivo):.2f} €, Tarj: {float(tsk_tarjeta):.2f} €, Gas: {float(tsk_gastos):.2f} €)")
                     st.session_state["form_taskilla_version"] = _tkv + 1
                     st.cache_data.clear()
-                    st.success("¡Cierre de la Taskilla Sixtina asentado automáticamente en Caja y Banco!"); st.rerun()
+                    aviso_ok("✅ Cierre de La Taskilla Sixtina asentado en caja y banco."); st.rerun()
 
     with st.expander("🏦 Importar Remesa de Cuotas desde Excel del Banco (.xlsx / .xls)", expanded=False):
         st.caption("Sube el archivo Excel exportado por tu banco para registrar automáticamente cada hermano junto con su cuota abonada en la cuenta Banco.")
@@ -795,11 +827,11 @@ with p_fil:
         v_ing_pen = df_pen_f.loc[df_pen_f['Tipo'] == 'Ingreso', 'Importe (€)'].sum(); v_gas_pen = df_pen_f.loc[df_pen_f['Tipo'] == 'Gasto', 'Importe (€)'].sum()
         with st.container(border=True):
             ct1, ct2, ct3 = st.columns(3)
-            ct1.markdown(f"**Suma Ingresos:** <font color='green'><b>{v_ing:,.2f} €</b></font>", unsafe_allow_html=True)
-            ct2.markdown(f"**Suma Gastos:** <font color='red'><b>-{v_gas:,.2f} €</b></font>", unsafe_allow_html=True)
-            ct3.markdown(f"**Rendimiento Neto liquidado:** <b>{(v_ing - v_gas):,.2f} €</b>", unsafe_allow_html=True)
+            ct1.markdown(f"**Suma Ingresos:** <font color='green'><b>{fmt_eur(v_ing)}</b></font>", unsafe_allow_html=True)
+            ct2.markdown(f"**Suma Gastos:** <font color='red'><b>-{fmt_eur(v_gas)}</b></font>", unsafe_allow_html=True)
+            ct3.markdown(f"**Rendimiento Neto liquidado:** <b>{fmt_eur((v_ing - v_gas))}</b>", unsafe_allow_html=True)
             if v_ing_pen or v_gas_pen:
-                st.caption(f"Pendientes no incluidos en los totales liquidados: ingresos {v_ing_pen:,.2f} € · gastos {v_gas_pen:,.2f} €")
+                st.caption(f"Pendientes no incluidos en los totales liquidados: ingresos {fmt_eur(v_ing_pen)} · gastos {fmt_eur(v_gas_pen)}")
         cb1, cb2 = st.columns(2)
         subtitulo_pdf = f"Filtro ({f_cuenta} | {f_tipo})" + (" - Agrupado por Conceptos" if agrupar_conceptos else "")
         with cb1: st.download_button(label="👑 Imprimir Extracto Horizontal en PDF", data=generar_pdf_resumen(df_f, subtitulo_pdf, agrupar=agrupar_conceptos), file_name="Extracto_Horizontal_Desamparados.pdf", mime="application/pdf", use_container_width=True)
@@ -892,7 +924,7 @@ with p_pre:
             df_tot = pd.concat([df_comp, pd.DataFrame([{"Partida": f"TOTAL {tipo_comp.upper()}S", "Presupuestado (€)": tot_p, "Ejecutado (€)": tot_e, "Diferencia (€)": tot_d}])], ignore_index=True)
             tablas_tot[tipo_comp] = df_tot
 
-            with st.expander(f"{icono_t} Comparativa Presupuestado vs Ejecutado ({tipo_comp}s) — Total Ejecutado: {tot_e:,.2f} €", expanded=False):
+            with st.expander(f"{icono_t} Comparativa Presupuestado vs Ejecutado ({tipo_comp}s) — Total Ejecutado: {fmt_eur(tot_e)}", expanded=False):
                 st.dataframe(df_tot, use_container_width=True, hide_index=True)
                 c_pdf, c_ex, c_gr = st.columns((1, 1, 1.5))
                 with c_pdf:
@@ -1184,9 +1216,9 @@ with p_con:
                     gas_h = df_h[df_h["tipo"] == "Gasto"]["importe"].astype(float).sum() if not df_h.empty else 0.0
 
                     c_h1, c_h2, c_h3 = st.columns(3)
-                    c_h1.metric("Ingresos Históricos", f"{ing_h:,.2f} €")
-                    c_h2.metric("Gastos Históricos", f"{gas_h:,.2f} €")
-                    c_h3.metric("Resultado Neto", f"{(ing_h - gas_h):,.2f} €")
+                    c_h1.metric("Ingresos Históricos", f"{fmt_eur(ing_h)}")
+                    c_h2.metric("Gastos Históricos", f"{fmt_eur(gas_h)}")
+                    c_h3.metric("Resultado Neto", f"{fmt_eur((ing_h - gas_h))}")
 
                     filtro_h = st.text_input("🔍 Filtrar apuntes históricos (por concepto, proveedor o partida):", key="filtro_hist")
                     if filtro_h and not df_h.empty:
@@ -1205,6 +1237,6 @@ with p_con:
                                 ct1.markdown(f"**#{ft.get('id', '')}** · `{str(ft.get('fecha', ''))[:10]}`")
                                 ct2.markdown(f"**{ft.get('origen', '')}** ➡️ **{ft.get('destino', '')}**")
                                 ct3.write(str(ft.get('concepto', '')))
-                                ct4.markdown(f"<div style='text-align:right; color:#800020; font-weight:bold; font-size:1.05em;'>{float(ft.get('importe', 0)):,.2f} €</div>", unsafe_allow_html=True)
+                                ct4.markdown(f"<div style='text-align:right; color:#800020; font-weight:bold; font-size:1.05em;'>{fmt_eur(float(ft.get('importe', 0)))}</div>", unsafe_allow_html=True)
             except Exception as e:
                 st.error(f"No se pudo leer el archivo histórico: {e}")
