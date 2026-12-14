@@ -393,13 +393,12 @@ if es_solo_lectura:
     st.info(f"👁️ **MODO SOLO LECTURA ({quien_opera})**: Puede consultar saldos, filtrar el Libro Diario y descargar informes oficiales en PDF o Excel. Las funciones de grabación y edición están deshabilitadas.")
 
 # 4. Si es ordenador de escritorio, muestra las tarjetas normales y el identificador
-_hc1, _hc2, _hc3 = st.columns([1, 5, 1])
+_hc1, _hc2, _hc3 = st.columns([1, 4, 1])
 with _hc1:
     if os.path.exists("escudo.png"):
-        st.image("escudo.png", width=72)
+        st.image("escudo.png", width=150)
 with _hc2:
-    st.markdown("### Hermandad de Nuestra Señora de los Desamparados")
-    st.caption("Parque Alcosa · Sevilla — Área de Mayordomía")
+    st.markdown("<div style='text-align:center;padding-top:18px'><div style='font-family:Georgia,serif;font-size:42px;font-weight:700;color:#800020;line-height:1.15'>Hermandad de Nuestra Señora<br>de los Desamparados</div><div style='font-size:17px;color:#4B5563;margin-top:8px;letter-spacing:1px'>PARQUE ALCOSA · SEVILLA — ÁREA DE MAYORDOMÍA</div></div>", unsafe_allow_html=True)
 with _hc3:
     if st.button("Cerrar sesión", use_container_width=True):
         st.session_state.autenticado = False
