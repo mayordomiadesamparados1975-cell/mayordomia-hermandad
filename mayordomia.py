@@ -68,6 +68,7 @@ if not st.session_state.autenticado:
         cargos_consulta = ["Hermano Mayor", "Teniente Hermano Mayor", "Fiscal", "Secretaría"]
         cargo_sel = st.selectbox("Seleccione su Cargo en Junta:", cargos_mayordomia + cargos_consulta)
         clave = st.text_input("Contraseña de acceso:", type="password")
+        st.caption("¿Olvidaste la contraseña? Contacta con Mayordomía para recuperarla.")
         if st.button("Entrar", use_container_width=True):
             pass_may = st.secrets.get("password_hermandad", "")
             pass_con = st.secrets.get("password_consulta", "")
