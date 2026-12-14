@@ -9,6 +9,14 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 from db_turso import *
 from generadores_pdf import *
+import re as _re_palacio
+GRUPOS_PALACIO = {
+    "Ingreso": {"AH", "BH", "CH", "DH", "EH", "FH", "GH", "HH", "IH"},
+    "Gasto": {"LH", "MH", "NH", "OH", "PH", "QH", "RH", "SH", "TH", "UH", "VH"},
+}
+def partida_vinculada_palacio(tipo, nombre):
+    coincidencia = _re_palacio.match(r"^([A-Z]{2})([0-9]*)\s*-\s*(.+)$", str(nombre or "").strip())
+    return bool(coincidencia and coincidencia.group(1) in GRUPOS_PALACIO.get(tipo, set()) and coincidencia.group(3).strip())
 
 ZONA_MADRID = ZoneInfo("Europe/Madrid")
 
