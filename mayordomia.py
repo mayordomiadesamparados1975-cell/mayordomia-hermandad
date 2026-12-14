@@ -826,7 +826,8 @@ with p_fil:
         with st.container(border=True):
             ct1, ct2, ct3 = st.columns(3)
             ct1.markdown(f"**Suma Ingresos:** <font color='green'><b>{fmt_eur(v_ing) if mostrar_saldos else _oculto}</b></font>", unsafe_allow_html=True)
-            ct2.markdown(f"**Suma Gastos:** <font color='red'><b>{("-"+fmt_eur(v_gas)) if mostrar_saldos else _oculto}</b></font>", unsafe_allow_html=True)
+            _gas_txt = ("-" + fmt_eur(v_gas)) if mostrar_saldos else _oculto
+            ct2.markdown(f"**Suma Gastos:** <font color='red'><b>{_gas_txt}</b></font>", unsafe_allow_html=True)
             ct3.markdown(f"**Rendimiento Neto liquidado:** <b>{fmt_eur((v_ing - v_gas)) if mostrar_saldos else _oculto}</b>", unsafe_allow_html=True)
             if v_ing_pen or v_gas_pen:
                 st.caption(f"Pendientes no incluidos en los totales liquidados: ingresos {fmt_eur(v_ing_pen)} · gastos {fmt_eur(v_gas_pen)}")
