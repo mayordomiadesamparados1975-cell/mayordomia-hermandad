@@ -816,9 +816,11 @@ with p_pre:
         st.caption("Antes de cerrar, descarga la copia integral desde Configuración y Respaldos y guárdala fuera de la app.")
         if st.button("⚠️ EJECUTAR CIERRE ANUAL", use_container_width=True, disabled=es_solo_lectura or confirma_cierre.strip().upper() != "CERRAR"):
             if not df_global.empty:
-                pdf_cierre_bytes = generar_pdf_cierre(df_global, anio_cierre, caja_ini, banco_ini, s_caja, s_banco).getvalue()
+                _pdf_cierre = generar_pdf_cierre(df_global, anio_cierre, caja_ini, banco_ini, s_caja, s_banco)
+                pdf_cierre_bytes = _pdf_cierre.getvalue() if hasattr(_pdf_cierre, "getvalue") else _pdf_cierre
                 st.session_state["ultimo_pdf_cierre"] = pdf_cierre_bytes
-                st.session_state["ultimo_excel_cierre"] = generar_excel(df_global).getvalue()
+                _excel_cierre = generar_excel(df_global)
+                st.session_state["ultimo_excel_cierre"] = _excel_cierre.getvalue() if hasattr(_excel_cierre, "getvalue") else _excel_cierre
                 st.session_state["ultimo_anio_cierre"] = anio_cierre
                 conn = conectar_bd(); cur = conn.cursor()
                 cur.execute("UPDATE saldos_iniciales SET caja_inicio=?, banco_inicio=? WHERE id=1", (s_caja, s_banco))
