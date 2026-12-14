@@ -1099,8 +1099,7 @@ with p_con:
                                             st.error("Ya existe un concepto con ese nombre.")
                         with cp3:
                             if st.button("❌", key=f"dl_p_{pid}", use_container_width=True, disabled=es_solo_lectura):
-                                df_uso = leer_tabla_turso("SELECT COUNT(*) AS total FROM contabilidad WHERE partida = ? AND tipo = ?", (pnom, ptipo))
-                                usos = int(df_uso.iloc[0].get('total', 0)) if not df_uso.empty else 0
+                                usos = int(((df_global['Partida'] == pnom) & (df_global['Tipo'] == ptipo)).sum()) if not df_global.empty else 0
                                 if usos:
                                     st.error(f"No se puede borrar: esta partida tiene {usos} movimientos. Reasígnalos antes a otra partida de Palacio.")
                                 else:
