@@ -14,6 +14,13 @@ GRUPOS_PALACIO = {
     "Ingreso": {"AH", "BH", "CH", "DH", "EH", "FH", "GH", "HH", "IH"},
     "Gasto": {"LH", "MH", "NH", "OH", "PH", "QH", "RH", "SH", "TH", "UH", "VH"},
 }
+def fmt_eur(valor):
+    try:
+        v = float(valor)
+    except Exception:
+        v = 0.0
+    return f"{v:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
+
 def partida_vinculada_palacio(tipo, nombre):
     coincidencia = _re_palacio.match(r"^([A-Z]{2})([0-9]*)\s*-\s*(.+)$", str(nombre or "").strip())
     return bool(coincidencia and coincidencia.group(1) in GRUPOS_PALACIO.get(tipo, set()) and coincidencia.group(3).strip())
@@ -38,7 +45,7 @@ if os.path.exists("escudo.png"):
     with open("escudo.png", "rb") as _f:
         _ico_b64 = base64.b64encode(_f.read()).decode()
     st.markdown(f'<link rel="apple-touch-icon" href="data:image/png;base64,{_ico_b64}"><link rel="icon" sizes="192x192" href="data:image/png;base64,{_ico_b64}">', unsafe_allow_html=True)
-st.markdown("<style>.main { background-color: #FDFCFB; } h1, h2, h3 { color: #800020 !important; font-family: 'Georgia', serif; } .stButton>button { background-color: #800020; color: white; border-radius: 4px; border: none; font-weight: bold; } .stButton>button:hover { background-color: #5C0017; color: white; } div[data-testid='stMetricValue'] { font-size: 26px; font-weight: bold; color: #800020; } div[data-testid='stMetricLabel'] { font-size: 13px; font-weight: 600; color: #4B5563; } .stRadio>label { font-weight: bold; }</style>", unsafe_allow_html=True)
+st.markdown("<style>.main { background-color: #FDFCFB; } h1, h2, h3 { color: #800020 !important; font-family: 'Georgia', serif; } .stButton>button { background-color: #800020; color: white; border-radius: 4px; border: none; font-weight: bold; } .stButton>button:hover { background-color: #5C0017; color: white; } div[data-testid='stMetricValue'] { font-size: 26px; font-weight: bold; color: #800020; } div[data-testid='stMetricLabel'] { font-size: 13px; font-weight: 600; color: #4B5563; } div[data-testid='stMetric'] { background: #FFFFFF; border: 1px solid #E7DDD8; border-top: 3px solid #800020; border-radius: 10px; padding: 12px 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); } div[data-testid='stTabs'] button { font-weight: 700; } .stRadio>label { font-weight: bold; }</style>", unsafe_allow_html=True)
 
 if "autenticado" not in st.session_state:
     st.session_state.autenticado = False
@@ -368,12 +375,31 @@ if es_solo_lectura:
     st.info(f"👁️ **MODO SOLO LECTURA ({quien_opera})**: Puede consultar saldos, filtrar el Libro Diario y descargar informes oficiales en PDF o Excel. Las funciones de grabación y edición están deshabilitadas.")
 
 # 4. Si es ordenador de escritorio, muestra las tarjetas normales y el identificador
+_hc1, _hc2, _hc3 = st.columns([1, 5, 1])
+with _hc1:
+    if os.path.exists("escudo.png"):
+        st.image("escudo.png", width=72)
+with _hc2:
+    st.markdown("### Hermandad de Nuestra Señora de los Desamparados")
+    st.caption("Parque Alcosa · Sevilla — Área de Mayordomía")
+with _hc3:
+    if st.button("Cerrar sesión", use_container_width=True):
+        st.session_state.autenticado = False
+        st.session_state.rol_usuario = ""
+        st.session_state.solo_lectura = True
+        st.rerun()
 c1, c2, c3 = st.columns(3)
-c1.metric("🏪 Saldo Real en Caja Física", f"{s_caja:,.2f} €")
-c2.metric("🏦 Saldo Real en Banco", f"{s_banco:,.2f} €")
-c3.metric("💰 Caja Total Cofradía", f"{(s_caja + s_banco):,.2f} €")
-st.markdown("---")
-
+c1.metric("🏪 Saldo Real en Caja Física", fmt_eur(s_caja))
+c2.metric("🏦 Saldo Real en Banco", fmt_eur(s_banco))
+c3.metric("💰 Caja Total Cofradía", fmt_eur(s_caja + s_banco))
+_pend_cobro = _pend_pago = 0.0
+if not df_global.empty and "Pendiente" in df_global.columns:
+    _pend = df_global[df_global["Pendiente"].fillna(0).astype(int) == 1]
+    _pend_cobro = float(_pend.loc[_pend["Tipo"] == "Ingreso", "Importe (€)"].sum())
+    _pend_pago = float(_pend.loc[_pend["Tipo"] == "Gasto", "Importe (€)"].sum())
+_p1, _p2 = st.columns(2)
+_p1.metric("⏳ Pendiente de cobro", fmt_eur(_pend_cobro))
+_p2.metric("⏳ Pendiente de pago", fmt_eur(_pend_pago))
 st.caption(f"👤 Sesión iniciada como: **{quien_opera}** ({'Solo Lectura' if es_solo_lectura else 'Control Total Mayordomía'})")
 st.markdown("---")
 # --- FIN DE LA CABECERA ---
