@@ -748,15 +748,14 @@ with p_reg:
                 st.error(f"Error al leer el Excel del borrador: {e}")
 
 with p_fil:
-    with st.container(border=True):
-        cf1, cf2, cf3, cf4 = st.columns(4)
+    f_texto = st.text_input("🔎 Buscar apunte:", placeholder="Ej: cerveza, cuota, factura, nombre...")
+    with st.expander("⚙️ Filtros avanzados", expanded=False):
+        cf1, cf2, cf3 = st.columns(3)
         with cf1: f_cuenta = st.selectbox("Cuenta:", ["Todas", "Caja", "Banco"]); f_tipo = st.selectbox("Tipo:", ["Todos", "Ingreso", "Gasto"])
         with cf2: f_pago = st.selectbox("Forma Pago:", ["Todas", "Efectivo", "Tarjeta / TPV Físico", "Domiciliación Bancaria", "Transferencia Bancaria", "Cargo / Comisión Bancaria"])
         with cf3:
             try: r_fechas = st.date_input("Rango Fechas:", value=(date.today().replace(month=1, day=1), date.today()))
             except: r_fechas = date.today()
-        with cf4: f_texto = st.text_input("Buscar Texto libre:", placeholder="Ej: Factura, Lotería...")
-
         col_f1, col_f2 = st.columns(2)
         with col_f1:
             partidas_disponibles = sorted(list(df_global['Partida'].dropna().unique())) if not df_global.empty else []
@@ -764,7 +763,6 @@ with p_fil:
         with col_f2:
             proveedores_disp = sorted([p for p in df_global['Proveedor'].dropna().unique() if str(p).strip() != ""]) if not df_global.empty else []
             f_proveedor = st.selectbox("Filtrar por Proveedor / Hermano:", ["Todos"] + proveedores_disp)
-
         agrupar_conceptos = st.checkbox("📊 Agrupar informe por Conceptos / Partidas (con subtotales en PDF y hoja resumen en Excel)", value=False)
 
     with st.expander("✏️ PANEL CENTRAL DE EDICIÓN (Modificar Asientos o Añadir Fotos)", expanded=False):
