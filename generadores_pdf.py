@@ -13,7 +13,7 @@ def fmt_eur(valor):
         v = float(valor)
     except Exception:
         v = 0.0
-    return f"{fmt_eur(v)}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"{v:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
 
 def _esc(valor):
     return _html.escape("" if valor is None else str(valor), quote=False)
