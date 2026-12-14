@@ -327,7 +327,7 @@ if modo_movil:
     m_factura = st.text_input("Nº Ticket / Factura (Opcional):", placeholder="Ej: F-2026/104", key="m_fac")
     m_concepto = st.text_input("Detalle (¿Qué o quién?):", placeholder="Ej: Compra de cera / Limosna", key="m_con")
     m_importe = st.number_input("Importe (€):", value=0.0, step=1.0, format="%.2f", key="m_imp")
-    m_foto = st.file_uploader("📸 Hacer Foto al Ticket / Recibo:", type=["png", "jpg", "jpeg", "pdf"], key="m_foto")
+    m_foto = st.file_uploader("📸 Hacer Foto al Ticket / Recibo:", type=["png", "jpg", "jpeg", "pdf"], key="m_foto", disabled=es_solo_lectura)
 
     bloqueo_movil = comprobar_bloqueo_concurrencia(st.session_state.get("usr_activo", "Usuario"))
     if bloqueo_movil:
@@ -475,7 +475,7 @@ with p_reg:
             importe = st.number_input("Importe (€):", value=0.0, step=5.0, format="%.2f", key=f"reg_importe_{_fv}")
         es_pendiente = st.checkbox("⏳ Marcar como OPERACIÓN PENDIENTE (No altera el saldo todavía)", value=False, key=f"reg_pendiente_{_fv}")
 
-    up_file = st.file_uploader("📷 Adjuntar foto del Ticket o Recibo (Opcional):", type=["png", "jpg", "jpeg", "pdf"], key=f"reg_file_{_fv}")
+    up_file = st.file_uploader("📷 Adjuntar foto del Ticket o Recibo (Opcional):", type=["png", "jpg", "jpeg", "pdf"], key=f"reg_file_{_fv}", disabled=es_solo_lectura)
 
     bloqueo_msg = comprobar_bloqueo_concurrencia(quien_opera)
     if bloqueo_msg:
@@ -519,7 +519,7 @@ with p_reg:
             idx_tsk_g = next((i for i, p in enumerate(p_gas_disp) if p.startswith("LH1") or p.startswith("SH")), 0)
             tsk_part_gas = st.selectbox("Partida oficial para Gastos Menores:", p_gas_disp, index=idx_tsk_g, key=f"tsk_pg_{_tkv}")
             
-        tsk_foto = st.file_uploader("📸 Adjuntar foto de la Hoja de Arqueo rellena (Opcional):", type=["png", "jpg", "jpeg", "pdf"], key=f"tsk_foto_{_tkv}")
+        tsk_foto = st.file_uploader("📸 Adjuntar foto de la Hoja de Arqueo rellena (Opcional):", type=["png", "jpg", "jpeg", "pdf"], key=f"tsk_foto_{_tkv}", disabled=es_solo_lectura)
         
         bloqueo_tsk = comprobar_bloqueo_concurrencia(quien_opera)
         if bloqueo_tsk:
@@ -560,7 +560,7 @@ with p_reg:
             {"Referencia": "REM-2026-001", "Hermano": "Manuel García López", "IBAN": "ES0000000000000000000000", "Importe": 35.00, "Vencimiento": "2026-11-05", "Estado": "Pagado"}
         ])
         st.download_button(label="📥 Descargar Plantilla Excel de Ejemplo (.xlsx)", data=generar_excel(df_plantilla), file_name="Plantilla_Remesa_Ejemplo.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        archivo_excel = st.file_uploader("Seleccionar archivo Excel de remesa bancaria:", type=["xlsx", "xls"], key="up_remesa_banco")
+        archivo_excel = st.file_uploader("Seleccionar archivo Excel de remesa bancaria:", type=["xlsx", "xls"], key="up_remesa_banco", disabled=es_solo_lectura)
         if archivo_excel is not None:
             procesar_panel_remesas(archivo_excel)
 
@@ -617,7 +617,7 @@ with p_reg:
             use_container_width=True
         )
 
-        excel_borrador = st.file_uploader("Subir archivo Excel del borrador cumplimentado (.xlsx):", type=["xlsx"], key="up_excel_borrador")
+        excel_borrador = st.file_uploader("Subir archivo Excel del borrador cumplimentado (.xlsx):", type=["xlsx"], key="up_excel_borrador", disabled=es_solo_lectura)
         if excel_borrador is not None:
             try:
                 df_b = pd.read_excel(excel_borrador).dropna(how="all")
@@ -731,7 +731,7 @@ with p_fil:
                 ed_fac = c_ed2.text_input("Nº Ticket / Factura:", value=str(r_edit.get('Nº Factura', '')), key=f"cef_fac_{id_a_editar}")
                 ed_con = c_ed2.text_input("Concepto:", value=str(r_edit.get('Concepto')), key=f"cef_con_{id_a_editar}")
                 ed_imp = c_ed2.number_input("Importe (€):", value=float(r_edit.get('Importe (€)')), step=1.0, key=f"cef_imp_{id_a_editar}")
-                ed_file = st.file_uploader("📷 Añadir o Cambiar Foto del Ticket/Recibo:", type=["png", "jpg", "jpeg", "pdf"], key=f"cef_file_{id_a_editar}")
+                ed_file = st.file_uploader("📷 Añadir o Cambiar Foto del Ticket/Recibo:", type=["png", "jpg", "jpeg", "pdf"], key=f"cef_file_{id_a_editar}", disabled=es_solo_lectura)
 
                 if st.button("💾 GUARDAR CAMBIOS EN EL ASIENTO", use_container_width=True, disabled=es_solo_lectura, key=f"cef_btn_save_{id_a_editar}"):
                   if not importe_valido(ed_imp) or not ed_con.strip():
