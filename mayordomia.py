@@ -403,19 +403,19 @@ if es_solo_lectura:
 
 # 4. Si es ordenador de escritorio, muestra las tarjetas normales y el identificador
 mostrar_saldos = st.toggle("👁️ Mostrar saldos", value=False)
-if mostrar_saldos:
-    c1, c2, c3 = st.columns(3)
-    c1.metric("🏪 Saldo Real en Caja Física", fmt_eur(s_caja))
-    c2.metric("🏦 Saldo Real en Banco", fmt_eur(s_banco))
-    c3.metric("💰 Caja Total Cofradía", fmt_eur(s_caja + s_banco))
-    _pend_cobro = _pend_pago = 0.0
-    if not df_global.empty and "Pendiente" in df_global.columns:
-        _pend = df_global[df_global["Pendiente"].fillna(0).astype(int) == 1]
-        _pend_cobro = float(_pend.loc[_pend["Tipo"] == "Ingreso", "Importe (€)"].sum())
-        _pend_pago = float(_pend.loc[_pend["Tipo"] == "Gasto", "Importe (€)"].sum())
-    _p1, _p2 = st.columns(2)
-    _p1.metric("⏳ Pendiente de cobro", fmt_eur(_pend_cobro))
-    _p2.metric("⏳ Pendiente de pago", fmt_eur(_pend_pago))
+_pend_cobro = _pend_pago = 0.0
+if not df_global.empty and "Pendiente" in df_global.columns:
+    _pend = df_global[df_global["Pendiente"].fillna(0).astype(int) == 1]
+    _pend_cobro = float(_pend.loc[_pend["Tipo"] == "Ingreso", "Importe (€)"].sum())
+    _pend_pago = float(_pend.loc[_pend["Tipo"] == "Gasto", "Importe (€)"].sum())
+_oculto = "**** €"
+c1, c2, c3 = st.columns(3)
+c1.metric("🏪 Saldo Real en Caja Física", fmt_eur(s_caja) if mostrar_saldos else _oculto)
+c2.metric("🏦 Saldo Real en Banco", fmt_eur(s_banco) if mostrar_saldos else _oculto)
+c3.metric("💰 Caja Total Cofradía", fmt_eur(s_caja + s_banco) if mostrar_saldos else _oculto)
+_p1, _p2 = st.columns(2)
+_p1.metric("⏳ Pendiente de cobro", fmt_eur(_pend_cobro) if mostrar_saldos else _oculto)
+_p2.metric("⏳ Pendiente de pago", fmt_eur(_pend_pago) if mostrar_saldos else _oculto)
 if st.session_state.get("mensaje_ok"):
     st.success(st.session_state.pop("mensaje_ok"))
     st.toast("Hecho correctamente", icon="✅")
