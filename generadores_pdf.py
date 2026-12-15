@@ -18,6 +18,53 @@ def fmt_eur(valor):
 def _esc(valor):
     return _html.escape("" if valor is None else str(valor), quote=False)
 
+def _liquidado_fila(f):
+    """Lo pagado/cobrado de un asiento: un parcial cuenta solo por eso."""
+    try:
+        total = float(f.get('Importe (€)', 0) or 0)
+    except Exception:
+        total = 0.0
+    if 'Liquidado (€)' in f:
+        try:
+            _liq = float(f.get('Liquidado (€)'))
+            if _liq == _liq:  # no NaN
+                return min(max(_liq, 0.0), total)
+        except Exception:
+            pass
+    try:
+        es_pend = int(float(f.get('Pendiente', 0) or 0)) == 1
+    except Exception:
+        es_pend = False
+    return 0.0 if es_pend else total
+
+def _falta_fila(f):
+    if 'Falta (€)' in f:
+        try:
+            _falta = float(f.get('Falta (€)'))
+            if _falta == _falta:  # no NaN
+                return max(_falta, 0.0)
+        except Exception:
+            pass
+    try:
+        return max(float(f.get('Importe (€)', 0) or 0) - _liquidado_fila(f), 0.0)
+    except Exception:
+        return 0.0
+
+def _serie_liquidado(df):
+    if df is None or getattr(df, "empty", True):
+        return pd.Series(dtype=float)
+    return df.apply(_liquidado_fila, axis=1)
+
+def _nota_falta(f):
+    falta = _falta_fila(f)
+    if falta <= 0:
+        return ""
+    try:
+        total = float(f.get('Importe (€)', 0) or 0)
+    except Exception:
+        total = 0.0
+    return f" (total {fmt_eur(total)}; falta {fmt_eur(falta)})"
+
 def _df_seguro(df):
     if df is None or getattr(df, "empty", True):
         return df
@@ -64,8 +111,11 @@ def generar_pdf_recibo(row):
             [Paragraph(f"<b>Tipo Operación:</b> {row.get('Tipo')}", n_st), Paragraph(f"<b>Cuenta Asignada:</b> {row.get('Cuenta')}", n_st)], 
             [Paragraph(f"<b>Partida Contable:</b> {row.get('Partida')}", n_st), Paragraph(f"<b>Forma Pago:</b> {row.get('Forma Pago')}", n_st)], 
             [Paragraph(f"<b>Proveedor / Interesado:</b> {prov_txt}", n_st), Paragraph(f"<b>Nº Factura / Ticket:</b> {fac_txt}", n_st)], 
-            [Paragraph(f"<b>Concepto / Detalle:</b> {row.get('Concepto')}", n_st), Paragraph(f"<b>IMPORTE:</b> <font color='#800020'><b>{fmt_eur(importe_positivo)}</b></font>", n_st)]
+            [Paragraph(f"<b>Concepto / Detalle:</b> {row.get('Concepto')}", n_st), Paragraph(f"<b>IMPORTE TOTAL:</b> <font color='#800020'><b>{fmt_eur(importe_positivo)}</b></font>", n_st)]
         ]
+        if _falta_fila(row) > 0:
+            verbo_rec = "Cobrado" if row.get('Tipo') == 'Ingreso' else "Pagado"
+            t_data.append([Paragraph(f"<b>{verbo_rec}:</b> {fmt_eur(_liquidado_fila(row))}", n_st), Paragraph(f"<b>Pendiente:</b> {fmt_eur(_falta_fila(row))}", n_st)])
         t = RLTable(t_data, colWidths=(250, 250)); t.setStyle(TableStyle([('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('PADDING', (0,0), (-1,-1), 8), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')])); story.append(t); story.append(Spacer(1, 35))
         if row.get('Tipo') == 'Ingreso': story.append(Paragraph("<b>___________________________</b><br/>Firma y Sello del Mayordomo", ParagraphStyle('F', alignment=1, fontSize=10)))
         else:
@@ -88,23 +138,23 @@ def generar_pdf_resumen(df, titulo_reporte, agrupar=False):
         for part_nom, grupo in df_proc.groupby('Partida', sort=False):
             sub_ing, sub_gas = 0.0, 0.0
             for _, f in grupo.iterrows():
-                v = float(f.get('Importe (€)')); v_str = f"-{fmt_eur(v)}" if f.get('Tipo') == 'Gasto' else f"{fmt_eur(v)}"
+                v = _liquidado_fila(f); v_str = f"-{fmt_eur(v)}" if f.get('Tipo') == 'Gasto' else f"{fmt_eur(v)}"
                 if f.get('Tipo') == 'Gasto': t_gas += v; sub_gas += v
                 else: t_ing += v; sub_ing += v
                 prov_txt = str(f.get('Proveedor', '') or '').strip()
                 det_completo = f"<b>[{prov_txt}]</b> {f.get('Concepto')}" if prov_txt else str(f.get('Concepto'))
-                t_datos.append([Paragraph(str(f.get('Fecha'))[:16], n_st), Paragraph(str(f.get('Tipo')), n_st), Paragraph(str(f.get('Cuenta')), n_st), Paragraph(str(f.get('Partida'))[:28], n_st), Paragraph(det_completo[:85], n_st), Paragraph(str(f.get('Forma Pago')), n_st), Paragraph(v_str, n_st)])
+                t_datos.append([Paragraph(str(f.get('Fecha'))[:16], n_st), Paragraph(str(f.get('Tipo')), n_st), Paragraph(str(f.get('Cuenta')), n_st), Paragraph(str(f.get('Partida'))[:28], n_st), Paragraph(det_completo[:70] + _nota_falta(f), n_st), Paragraph(str(f.get('Forma Pago')), n_st), Paragraph(v_str, n_st)])
             sub_neto = sub_ing - sub_gas
             sub_str = f"-{fmt_eur(abs(sub_neto))}" if sub_neto < 0 else f"{fmt_eur(sub_neto)}"
             t_datos.append([Paragraph(f"<b>SUBTOTAL {str(part_nom).upper()}</b>", n_st), "", "", "", "", "", Paragraph(f"<b>{sub_str}</b>", n_st)])
     else:
         for _, f in df.iterrows():
-            v = float(f.get('Importe (€)')); v_str = f"-{fmt_eur(v)}" if f.get('Tipo') == 'Gasto' else f"{fmt_eur(v)}"
+            v = _liquidado_fila(f); v_str = f"-{fmt_eur(v)}" if f.get('Tipo') == 'Gasto' else f"{fmt_eur(v)}"
             if f.get('Tipo') == 'Gasto': t_gas += v
             else: t_ing += v
             prov_txt = str(f.get('Proveedor', '') or '').strip()
             det_completo = f"<b>[{prov_txt}]</b> {f.get('Concepto')}" if prov_txt else str(f.get('Concepto'))
-            t_datos.append([Paragraph(str(f.get('Fecha'))[:16], n_st), Paragraph(str(f.get('Tipo')), n_st), Paragraph(str(f.get('Cuenta')), n_st), Paragraph(str(f.get('Partida'))[:28], n_st), Paragraph(det_completo[:85], n_st), Paragraph(str(f.get('Forma Pago')), n_st), Paragraph(v_str, n_st)])
+            t_datos.append([Paragraph(str(f.get('Fecha'))[:16], n_st), Paragraph(str(f.get('Tipo')), n_st), Paragraph(str(f.get('Cuenta')), n_st), Paragraph(str(f.get('Partida'))[:28], n_st), Paragraph(det_completo[:70] + _nota_falta(f), n_st), Paragraph(str(f.get('Forma Pago')), n_st), Paragraph(v_str, n_st)])
 
     t_datos.append([Paragraph("<b>TOTAL INGRESOS FILTRADOS</b>", n_st), "", "", "", "", "", Paragraph(f"<b>{fmt_eur(t_ing)}</b>", n_st)])
     t_datos.append([Paragraph("<b>TOTAL GASTOS FILTRADOS</b>", n_st), "", "", "", "", "", Paragraph(f"<b>-{fmt_eur(t_gas)}</b>", n_st)])
@@ -126,8 +176,6 @@ def generar_pdf_resumen(df, titulo_reporte, agrupar=False):
     doc.build(story, onFirstPage=marca_agua_horizontal, onLaterPages=marca_agua_horizontal); buf.seek(0); return buf
 def generar_pdf_cierre(df, anio, c_ini, b_ini, c_fin, b_fin):
     anio = _esc(anio)
-    if df is not None and not df.empty and "Pendiente" in df.columns:
-        df = df.loc[df["Pendiente"].fillna(0).astype(int) == 0]
     df = _df_seguro(df)
     buf = io.BytesIO(); doc = SimpleDocTemplate(buf, pagesize=landscape(letter), rightMargin=30, leftMargin=30, topMargin=30, bottomMargin=30); story = list(); styles = getSampleStyleSheet(); burdeos = colors.HexColor("#800020")
     t_st = ParagraphStyle('T', parent=styles['Heading1'], fontSize=16, leading=20, alignment=1, textColor=burdeos); s_st = ParagraphStyle('S', parent=styles['Normal'], fontSize=10, leading=13, alignment=1, textColor=colors.gray); n_st = ParagraphStyle('N', parent=styles['Normal'], fontSize=8, leading=11); b_st = ParagraphStyle('B', parent=styles['Normal'], fontSize=9, leading=12)
@@ -137,16 +185,17 @@ def generar_pdf_cierre(df, anio, c_ini, b_ini, c_fin, b_fin):
     story.append(Paragraph("<b>HERMANDAD DE NUESTRA SEÑORA DE LOS DESAMPARADOS</b>", t_st))
     story.append(Paragraph(f"<b>ACTA OFICIAL DE CIERRE DE EJERCICIO CONTABLE — AÑO {anio}</b>", ParagraphStyle('SubC', alignment=1, fontSize=11, textColor=burdeos)))
     story.append(Paragraph(f"Documento emitido el: {_ahora().strftime('%d/%m/%Y %H:%M')}", s_st)); story.append(Spacer(1, 14))
-    t_ing = df.loc[df['Tipo'] == 'Ingreso', 'Importe (€)'].sum(); t_gas = df.loc[df['Tipo'] == 'Gasto', 'Importe (€)'].sum()
-    ing_c = df.loc[(df['Cuenta']=='Caja') & (df['Tipo']=='Ingreso'), 'Importe (€)'].sum(); ing_b = df.loc[(df['Cuenta']=='Banco') & (df['Tipo']=='Ingreso'), 'Importe (€)'].sum()
-    gas_c = df.loc[(df['Cuenta']=='Caja') & (df['Tipo']=='Gasto'), 'Importe (€)'].sum(); gas_b = df.loc[(df['Cuenta']=='Banco') & (df['Tipo']=='Gasto'), 'Importe (€)'].sum()
+    _liq_cierre = _serie_liquidado(df)
+    t_ing = _liq_cierre[df['Tipo'] == 'Ingreso'].sum(); t_gas = _liq_cierre[df['Tipo'] == 'Gasto'].sum()
+    ing_c = _liq_cierre[(df['Cuenta']=='Caja') & (df['Tipo']=='Ingreso')].sum(); ing_b = _liq_cierre[(df['Cuenta']=='Banco') & (df['Tipo']=='Ingreso')].sum()
+    gas_c = _liq_cierre[(df['Cuenta']=='Caja') & (df['Tipo']=='Gasto')].sum(); gas_b = _liq_cierre[(df['Cuenta']=='Banco') & (df['Tipo']=='Gasto')].sum()
     res_data = [[Paragraph("<b><font color='white'>CONCEPTO DE TESORERÍA</font></b>", b_st), Paragraph("<b><font color='white'>CAJA FÍSICA</font></b>", b_st), Paragraph("<b><font color='white'>CUENTA BANCARIA</font></b>", b_st), Paragraph("<b><font color='white'>TOTAL COFRADÍA</font></b>", b_st)], [Paragraph("Saldo Inicial de Apertura", b_st), Paragraph(f"{fmt_eur(c_ini)}", b_st), Paragraph(f"{fmt_eur(b_ini)}", b_st), Paragraph(f"{fmt_eur((c_ini + b_ini))}", b_st)], [Paragraph("Total Ingresos del Ejercicio", b_st), Paragraph(f"+{fmt_eur(ing_c)}", b_st), Paragraph(f"+{fmt_eur(ing_b)}", b_st), Paragraph(f"+{fmt_eur(t_ing)}", b_st)], [Paragraph("Total Gastos del Ejercicio", b_st), Paragraph(f"-{fmt_eur(gas_c)}", b_st), Paragraph(f"-{fmt_eur(gas_b)}", b_st), Paragraph(f"-{fmt_eur(t_gas)}", b_st)], [Paragraph("<b>SALDO FINAL AL CIERRE (Traspasado a Nuevo Curso)</b>", b_st), Paragraph(f"<b>{fmt_eur(c_fin)}</b>", b_st), Paragraph(f"<b>{fmt_eur(b_fin)}</b>", b_st), Paragraph(f"<b>{fmt_eur((c_fin + b_fin))}</b>", b_st)]]
     tr = RLTable(res_data, colWidths=(280, 145, 145, 150)); tr.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('GRID', (0,0), (-1,-1), 0.6, colors.grey), ('PADDING', (0,0), (-1,-1), 6), ('LINEABOVE', (0,-1), (-1,-1), 1.5, burdeos)])); story.append(tr); story.append(Spacer(1, 18))
     story.append(Paragraph("<b>DETALLE COMPLETO DE MOVIMIENTOS DEL EJERCICIO CERRADO</b>", b_st)); story.append(Spacer(1, 6))
     t_datos = [[Paragraph("<b><font color='white'>Fecha</font></b>", n_st), Paragraph("<b><font color='white'>Tipo</font></b>", n_st), Paragraph("<b><font color='white'>Cuenta</font></b>", n_st), Paragraph("<b><font color='white'>Partida</font></b>", n_st), Paragraph("<b><font color='white'>Concepto / Detalle</font></b>", n_st), Paragraph("<b><font color='white'>Forma Pago</font></b>", n_st), Paragraph("<b><font color='white'>Importe</font></b>", n_st)]]
     for _, f in df.sort_values(by="id", ascending=True).iterrows():
-        v = f.get('Importe (€)'); v_str = f"-{fmt_eur(v)}" if f.get('Tipo') == 'Gasto' else f"{fmt_eur(v)}"
-        t_datos.append([Paragraph(str(f.get('Fecha'))[:16], n_st), Paragraph(str(f.get('Tipo')), n_st), Paragraph(str(f.get('Cuenta')), n_st), Paragraph(str(f.get('Partida'))[:26], n_st), Paragraph(str(f.get('Concepto'))[:52], n_st), Paragraph(str(f.get('Forma Pago')), n_st), Paragraph(v_str, n_st)])
+        v = _liquidado_fila(f); v_str = f"-{fmt_eur(v)}" if f.get('Tipo') == 'Gasto' else f"{fmt_eur(v)}"
+        t_datos.append([Paragraph(str(f.get('Fecha'))[:16], n_st), Paragraph(str(f.get('Tipo')), n_st), Paragraph(str(f.get('Cuenta')), n_st), Paragraph(str(f.get('Partida'))[:26], n_st), Paragraph(str(f.get('Concepto'))[:45] + _nota_falta(f), n_st), Paragraph(str(f.get('Forma Pago')), n_st), Paragraph(v_str, n_st)])
     tm = RLTable(t_datos, colWidths=(75, 45, 45, 120, 250, 115, 70)); tm.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('PADDING', (0,0), (-1,-1), 4), ('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')])); story.append(tm); story.append(Spacer(1, 35))
     tf = RLTable([[Paragraph("<b>___________________________</b><br/>Vº Bº El Hermano Mayor", ParagraphStyle('F1', alignment=1, fontSize=9)), Paragraph("<b>___________________________</b><br/>El Mayordomo", ParagraphStyle('F2', alignment=1, fontSize=9)), Paragraph("<b>___________________________</b><br/>El Secretario", ParagraphStyle('F3', alignment=1, fontSize=9))]], colWidths=(240, 240, 240)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
     doc.build(story, onFirstPage=marca_agua_horizontal, onLaterPages=marca_agua_horizontal); buf.seek(0); return buf
@@ -202,8 +251,6 @@ def generar_pdf_presupuesto_global(df_ing, df_gas):
     tf = RLTable([[Paragraph("<b>___________________________</b><br/>Vº Bº El Hermano Mayor", ParagraphStyle('F1', alignment=1, fontSize=8)), Paragraph("<b>___________________________</b><br/>El Mayordomo", ParagraphStyle('F2', alignment=1, fontSize=8)), Paragraph("<b>___________________________</b><br/>El Secretario", ParagraphStyle('F3', alignment=1, fontSize=8))]], colWidths=(176, 176, 176)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
     doc.build(story, onFirstPage=marca_agua_vertical, onLaterPages=marca_agua_vertical); buf.seek(0); return buf
 def generar_informe_arzobispado(df_global, dict_pres):
-    if df_global is not None and not df_global.empty and "Pendiente" in df_global.columns:
-        df_global = df_global.loc[df_global["Pendiente"].fillna(0).astype(int) == 0]
     if df_global is not None and not df_global.empty and "Partida" in df_global.columns:
         df_global = df_global.copy()
         df_global['Partida'] = df_global['Partida'].replace({
@@ -237,7 +284,7 @@ def generar_informe_arzobispado(df_global, dict_pres):
             nom_sub = partes[1].strip() if len(partes) > 1 else p_str
             cod_2 = cod_part[:2].upper()
             pres_v = float(dict_pres.get(p, 0.0))
-            real_v = float(df_global.loc[(df_global['Tipo'] == tipo_op) & (df_global['Partida'] == p), 'Importe (€)'].sum()) if not df_global.empty else 0.0
+            real_v = float(_serie_liquidado(df_global)[(df_global['Tipo'] == tipo_op) & (df_global['Partida'] == p)].sum()) if not df_global.empty else 0.0
             filas_detalle.append({"Tipo": tipo_op.upper(), "Grupo": cod_2, "Cuenta": cod_part, "Nombre": nom_sub, "Presupuesto (€)": pres_v, "Real (€)": real_v})
             if cod_2 in subgrupos_data:
                 subgrupos_data[cod_2]["p"] += pres_v
