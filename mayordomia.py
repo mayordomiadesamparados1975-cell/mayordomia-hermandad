@@ -117,6 +117,116 @@ def nota_parcial(tipo, total, liquidado, pendiente):
     falta = "cobrar" if tipo == "Ingreso" else "pagar"
     return f"Pago/cobro parcial: total {fmt_eur(total)}; {verbo} {fmt_eur(liquidado)}; pendiente de {falta} {fmt_eur(pendiente)}."
 
+def _eur_desde_texto(txt):
+    try:
+        return round(float(str(txt).replace(".", "").replace(",", ".")), 2)
+    except Exception:
+        return 0.0
+
+def restos_parciales_sin_apunte(df):
+    """Restos de un parcial que constan en observaciones pero sin su apunte pendiente.
+
+    Un parcial bien guardado crea dos apuntes: lo liquidado y el resto con el
+    concepto terminado en «(resto pendiente)». Si ese resto no existe (se borró,
+    se creó antes de esta función o no llegó a guardarse), el asiento liquidado
+    sigue diciendo en observaciones cuánto falta, y aquí se recupera para que
+    salga en la cabecera y en la sección de pendientes. No toca ningún dato.
+    """
+    restos = []
+    if df is None or getattr(df, "empty", True) or "Observaciones" not in df.columns:
+        return restos
+    # Apuntes-resto ya existentes (pendientes o ya pagados): se consumen de uno en uno.
+    disponibles = []
+    for _, r in df.iterrows():
+        if str(r.get("Concepto", "")).strip().endswith("(resto pendiente)"):
+            disponibles.append(r)
+    patron = _re_palacio.compile(
+        r"Pago/cobro parcial: total ([0-9.]+,[0-9]{2}) €; (?:pagado|cobrado) ([0-9.]+,[0-9]{2}) €; pendiente de (?:pagar|cobrar) ([0-9.]+,[0-9]{2}) €"
+    )
+    for _, r in df.iterrows():
+        concepto = str(r.get("Concepto", "")).strip()
+        if concepto.endswith("(resto pendiente)"):
+            continue
+        try:
+            if int(float(r.get("Pendiente", 0) or 0)) == 1:
+                continue
+        except Exception:
+            pass
+        m = patron.search(str(r.get("Observaciones", "") or ""))
+        if not m:
+            continue
+        total = _eur_desde_texto(m.group(1))
+        liquidado = _eur_desde_texto(m.group(2))
+        falta = _eur_desde_texto(m.group(3))
+        if falta <= 0:
+            continue
+        # Solo es el apunte liquidado si su importe es lo pagado/cobrado (o 0 si no se pagó nada y no se creó).
+        try:
+            importe_r = round(float(r.get("Importe (€)", 0) or 0), 2)
+        except Exception:
+            importe_r = 0.0
+        if abs(importe_r - liquidado) > 0.01:
+            continue
+        # ¿Ya existe su resto? Mismo concepto con sufijo, tipo, partida e importe = falta.
+        encontrado = None
+        for i, cand in enumerate(disponibles):
+            try:
+                imp_c = round(float(cand.get("Importe (€)", 0) or 0), 2)
+            except Exception:
+                imp_c = 0.0
+            if (
+                str(cand.get("Concepto", "")).strip() == concepto + " (resto pendiente)"
+                and str(cand.get("Tipo", "")).strip() == str(r.get("Tipo", "")).strip()
+                and str(cand.get("Partida", "")).strip() == str(r.get("Partida", "")).strip()
+                and abs(imp_c - falta) <= 0.01
+            ):
+                encontrado = i
+                break
+        if encontrado is not None:
+            disponibles.pop(encontrado)
+            continue
+        restos.append({
+            "id_origen": int(r.get("id")),
+            "fecha": str(r.get("Fecha", "")),
+            "tipo": str(r.get("Tipo", "")).strip(),
+            "cuenta": str(r.get("Cuenta", "")).strip(),
+            "partida": str(r.get("Partida", "")).strip(),
+            "proveedor": str(r.get("Proveedor", "") or "").strip(),
+            "factura": str(r.get("Nº Factura", "") or "").strip(),
+            "concepto": concepto,
+            "observaciones": str(r.get("Observaciones", "") or "").strip(),
+            "forma_pago": str(r.get("Forma Pago", "")).strip(),
+            "comprobante": str(r.get("Comprobante", "") or ""),
+            "total": total,
+            "liquidado": liquidado,
+            "falta": falta,
+        })
+    return restos
+
+def dibujar_restos_sin_apunte(restos, prefijo):
+    """Muestra restos sin apunte y ofrece crear el apunte pendiente (solo al pulsar)."""
+    for resto in restos:
+        with st.container(border=True):
+            st.markdown(
+                f"**Asiento #{resto['id_origen']}** — {html.escape(resto['partida'])} · {html.escape(resto['concepto'])}"
+                f"<br/>⏳ Falta por {'cobrar' if resto['tipo'] == 'Ingreso' else 'pagar'}: **{fmt_eur(resto['falta'])}**"
+                f" (total {fmt_eur(resto['total'])}, ya {'cobrado' if resto['tipo'] == 'Ingreso' else 'pagado'} {fmt_eur(resto['liquidado'])})"
+                f"<br/><small style='color:gray;'>Este resto consta en las observaciones del asiento, pero no tiene su apunte pendiente creado. "
+                f"Pulsa el botón para crearlo y poder marcarlo pagado/cobrado cuando se liquide; no mueve ningún saldo ahora.</small>",
+                unsafe_allow_html=True,
+            )
+            if st.button(f"⏳ Crear apunte pendiente del resto del asiento #{resto['id_origen']} ({fmt_eur(resto['falta'])})", key=f"{prefijo}_crear_resto_{resto['id_origen']}", use_container_width=True, disabled=es_solo_lectura):
+                conn_r = conectar_bd(); cur_r = conn_r.cursor()
+                cur_r.execute(
+                    "INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)",
+                    (resto["fecha"], resto["tipo"], resto["cuenta"], resto["partida"], resto["proveedor"], resto["factura"], resto["concepto"] + " (resto pendiente)", resto["observaciones"], resto["forma_pago"], resto["falta"], resto["comprobante"]),
+                )
+                conn_r.commit(); conn_r.sync()
+                registrar_auditoria(quien_opera, "RESTO PARCIAL RECREADO", f"Asiento #{resto['id_origen']}: creado apunte pendiente de {resto['falta']:.2f} € ({resto['partida']} - {resto['concepto'][:40]})")
+                st.cache_data.clear()
+                aviso_ok(f"✅ Apunte pendiente creado para el resto del asiento #{resto['id_origen']}: {fmt_eur(resto['falta'])}.")
+                st.rerun()
+
 def nombre_archivo_seguro(nombre_original):
     limpio = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(nombre_original).replace("\\", "/").split("/")[-1])
     return f"{ahora_madrid().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}_{limpio}"
@@ -336,7 +446,7 @@ try:
     ejecutar_turso_http("ALTER TABLE contabilidad ADD COLUMN observaciones TEXT DEFAULT ''")
 except Exception:
     pass  # Ya existe: no se toca ningún dato.
-df_global = leer_tabla_turso("SELECT id, fecha as 'Fecha', tipo as 'Tipo', origen_destino as 'Cuenta', partida as 'Partida', COALESCE(proveedor, '') as 'Proveedor', COALESCE(num_factura, '') as 'Nº Factura', concepto as 'Concepto', COALESCE(observaciones, '') as 'Observaciones', forma_pago as 'Forma Pago', importe as 'Importe (€)', comprobante as 'Comprobante', COALESCE(pendiente, 0) as 'Pendiente' FROM contabilidad WHERE COALESCE(eliminado, 0) = 0 ORDER BY id DESC")
+df_global = leer_tabla_turso("SELECT id, fecha as 'Fecha', tipo as 'Tipo', origen_destino as 'Cuenta', partida as 'Partida', COALESCE(proveedor, '') as 'Proveedor', COALESCE(num_factura, '') as 'Nº Factura', concepto as 'Concepto', COALESCE(observaciones, '') as 'Observaciones', forma_pago as 'Forma Pago', importe as 'Importe (€)', comprobante as 'Comprobante', CAST(COALESCE(pendiente, 0) AS INTEGER) as 'Pendiente' FROM contabilidad WHERE CAST(COALESCE(eliminado, 0) AS INTEGER) = 0 ORDER BY id DESC")
 ALIAS_PARTIDAS_ANTIGUAS = {
     "LH1 - Mantenimiento y Suministros": "QH9 - Otros suministros y conservación",
     "AH1 - Cultos y Función Principal": "TH2 - Actividades de evangelización: catequesis y cultos",
@@ -411,6 +521,14 @@ except Exception:
         _pend_fb = df_global[df_global["Pendiente"].fillna(0).astype(int) == 1]
         _pend_cobro = float(_pend_fb.loc[_pend_fb["Tipo"] == "Ingreso", "Importe (€)"].sum())
         _pend_pago = float(_pend_fb.loc[_pend_fb["Tipo"] == "Gasto", "Importe (€)"].sum())
+# Restos de parciales sin su apunte pendiente: cuentan en cabecera igual,
+# para que un asiento como el #36 no deje el pendiente a 0,00 €.
+_restos_sin_apunte = restos_parciales_sin_apunte(df_global)
+for _resto_sa in _restos_sin_apunte:
+    if _resto_sa["tipo"] == "Ingreso":
+        _pend_cobro = round(_pend_cobro + _resto_sa["falta"], 2)
+    elif _resto_sa["tipo"] == "Gasto":
+        _pend_pago = round(_pend_pago + _resto_sa["falta"], 2)
 # --- FIN DEL REEMPLAZO DE LA CABECERA ---
 # --- REPARACIÓN DE CABECERA, MODO MÓVIL AUTOMÁTICO Y SALDOS ---
 if "usr_activo" not in st.session_state: 
@@ -447,10 +565,12 @@ if modo_movil:
     cp1.metric("⏳ Pendiente de cobro", fmt_eur(_pend_cobro))
     cp2.metric("⏳ Pendiente de pago", fmt_eur(_pend_pago))
     _df_pend_movil = df_global[df_global["Pendiente"].fillna(0).astype(int) == 1] if not df_global.empty and "Pendiente" in df_global.columns else df_global.iloc[0:0]
-    if not _df_pend_movil.empty:
-        with st.expander(f"⏳ Pendientes de pago/cobro ({len(_df_pend_movil)}): pulsa aquí para pagar/cobrar el resto", expanded=False):
+    if not _df_pend_movil.empty or _restos_sin_apunte:
+        with st.expander(f"⏳ Pendientes de pago/cobro ({len(_df_pend_movil) + len(_restos_sin_apunte)}): pulsa aquí para pagar/cobrar el resto", expanded=bool(_restos_sin_apunte)):
             st.caption("El resto de un pago/cobro parcial ya está guardado como pendiente: no lo metas de nuevo. Cuando lo pagues o cobres, pulsa «🟢 Marcar como Pagado/Cobrado» en su apunte y el saldo se moverá en ese momento.")
-            dibujar_tabla_movimientos(_df_pend_movil, prefijo="movil_pend")
+            if not _df_pend_movil.empty:
+                dibujar_tabla_movimientos(_df_pend_movil, prefijo="movil_pend")
+            dibujar_restos_sin_apunte(_restos_sin_apunte, prefijo="movil")
     st.markdown("---")
     st.markdown("#### ⚡ Apunte Rápido desde Móvil")
     m_tipo = st.radio("Operación:", ["Gasto", "Ingreso"], horizontal=True, key="m_tipo")
@@ -943,12 +1063,14 @@ with p_reg:
 
 with p_fil:
     _df_pendientes = df_global[df_global["Pendiente"].fillna(0).astype(int) == 1] if not df_global.empty and "Pendiente" in df_global.columns else df_global.iloc[0:0]
-    with st.expander(f"⏳ Pendientes de pago/cobro ({len(_df_pendientes)}): aquí se paga/cobra el resto de un parcial", expanded=not _df_pendientes.empty):
-        if _df_pendientes.empty:
+    with st.expander(f"⏳ Pendientes de pago/cobro ({len(_df_pendientes) + len(_restos_sin_apunte)}): aquí se paga/cobra el resto de un parcial", expanded=not _df_pendientes.empty or bool(_restos_sin_apunte)):
+        if _df_pendientes.empty and not _restos_sin_apunte:
             st.caption("No hay nada pendiente de pago ni de cobro.")
         else:
             st.caption("El resto de un pago/cobro parcial ya está guardado como pendiente: no lo metas de nuevo como movimiento. Cuando lo pagues o cobres, pulsa «🟢 Marcar como Pagado/Cobrado» en su apunte y el saldo de caja/banco se moverá en ese momento.")
-            dibujar_tabla_movimientos(_df_pendientes, prefijo="pendientes")
+            if not _df_pendientes.empty:
+                dibujar_tabla_movimientos(_df_pendientes, prefijo="pendientes")
+            dibujar_restos_sin_apunte(_restos_sin_apunte, prefijo="diario")
     f_texto = st.text_input("🔎 Buscar apunte:", placeholder="Ej: cerveza, cuota, factura, nombre...", key="f_texto")
     with st.expander("⚙️ Filtros avanzados", expanded=False):
         cf1, cf2, cf3 = st.columns(3)
