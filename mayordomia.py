@@ -1071,6 +1071,30 @@ with p_pre:
                 with st.expander(f"📊 Ver Gráfico de {tipo_comp}s", expanded=False):
                     st.bar_chart(df_comp.set_index("Partida")[["Presupuestado (€)", "Ejecutado (€)"]])
 
+        # Conclusión presupuestaria (punto 10): totales a día de hoy
+        _hoy_txt = date.today().strftime("%d/%m/%Y")
+        def _total_pres(_tipo, _col):
+            _df = tablas_tot.get(_tipo)
+            if _df is None or _df.empty:
+                return 0.0
+            _fila = _df[_df["Partida"] == f"TOTAL {_tipo.upper()}S"]
+            return float(_fila.iloc[0][_col]) if not _fila.empty else 0.0
+        _gas_pres, _gas_hoy = _total_pres("Gasto", "Presupuestado (€)"), _total_pres("Gasto", "Ejecutado (€)")
+        _ing_pres, _ing_hoy = _total_pres("Ingreso", "Presupuestado (€)"), _total_pres("Ingreso", "Ejecutado (€)")
+        _dif_gas = _gas_pres - _gas_hoy
+        _dif_ing = _ing_hoy - _ing_pres
+        _v = lambda x: fmt_eur(x) if mostrar_saldos else _oculto
+        st.markdown(f"<div style='background:#800020;color:#FFFFFF;border-radius:8px;padding:10px 14px;margin:14px 0 10px 0;font-family:Georgia,serif;font-size:18px;font-weight:700'>📌 Conclusión presupuestaria a día de hoy ({_hoy_txt})</div>", unsafe_allow_html=True)
+        _cg1, _cg2, _cg3 = st.columns(3)
+        _cg1.metric("Gasto presupuestado", _v(_gas_pres))
+        _cg2.metric(f"Gasto a día de hoy ({_hoy_txt})", _v(_gas_hoy))
+        _cg3.metric("Diferencia gasto", _v(_dif_gas))
+        _ci1, _ci2, _ci3 = st.columns(3)
+        _ci1.metric("Ingreso presupuestado", _v(_ing_pres))
+        _ci2.metric(f"Ingreso a día de hoy ({_hoy_txt})", _v(_ing_hoy))
+        _ci3.metric("Diferencia ingreso", _v(_dif_ing))
+        st.caption("Diferencia gasto = presupuestado − gastado (positivo: aún queda margen; negativo: gasto superado). Diferencia ingreso = ingresado − presupuestado (positivo: ya se ha superado lo previsto). Solo cuentan apuntes liquidados, sin pendientes.")
+
         st.download_button(label="👑 IMPRIMIR INFORME PRESUPUESTARIO GLOBAL (CABILDO GENERAL - PDF)", data=generar_pdf_presupuesto_global(tablas_tot["Ingreso"], tablas_tot["Gasto"]), file_name="Informe_Presupuestario_Global_Cabildo.pdf", mime="application/pdf", use_container_width=True)
         st.markdown("---")
         with st.expander("⛪ Informe Oficial Palacio Arzobispal (Grupos 2 letras y Subcuentas)", expanded=False):
