@@ -216,14 +216,14 @@ def mostrar_panel_respaldos(df_global):
                         if bc2.button("Cancelar", key=f"pdel_no_{pid_b}", use_container_width=True):
                             st.session_state.pop("confirmar_borrado_definitivo", None); st.rerun()
 
-def dibujar_tabla_movimientos(df_f):
+def dibujar_tabla_movimientos(df_f, prefijo="diario"):
     total_regs = len(df_f)
     por_pagina = 10
     total_paginas = max(1, (total_regs + por_pagina - 1) // por_pagina)
     
     if total_paginas > 1:
         col_pag1, col_pag2 = st.columns((1.5, 3))
-        pagina_actual = col_pag1.number_input(f"Página (1 a {total_paginas}):", min_value=1, max_value=total_paginas, value=1, step=1, key="pag_diario")
+        pagina_actual = col_pag1.number_input(f"Página (1 a {total_paginas}):", min_value=1, max_value=total_paginas, value=1, step=1, key=f"pag_{prefijo}")
         col_pag2.caption(f"Mostrando bloques de {por_pagina} apuntes para máxima fluidez (Total filtrados: {total_regs}).")
     else:
         pagina_actual = 1
@@ -234,7 +234,7 @@ def dibujar_tabla_movimientos(df_f):
 
     for idx, row in df_pagina.iterrows():
         r_id = row.get('id'); r_tipo = row.get('Tipo'); r_cue = row.get('Cuenta'); r_par = row.get('Partida'); r_prov = str(row.get('Proveedor', '') or '').strip(); r_fac = str(row.get('Nº Factura', '') or '').strip(); r_con = row.get('Concepto'); r_obs = str(row.get('Observaciones', '') or '').strip(); r_fec = row.get('Fecha'); r_pag = row.get('Forma Pago'); r_imp = float(row.get('Importe (€)')); r_com = row.get('Comprobante')
-        es_pend = int(row.get('Pendiente', 0)) if pd.notna(row.get('Pendiente')) else 0
+        es_pend = 1 if str(row.get('Pendiente', 0)).strip() in ('1', '1.0', 'True', 'true') else 0
 
         with st.container(border=True):
             ca, cb, cc, cd = st.columns((0.6, 4.4, 1.5, 2.5))
@@ -248,34 +248,34 @@ def dibujar_tabla_movimientos(df_f):
             cc.markdown(f"<h4 style='color:{c_val}; margin:0;'>{fmt_eur(r_imp)}</h4>", unsafe_allow_html=True)
             
             txt_b = "📥 Preparar Justificante" if r_tipo == 'Ingreso' else "📄 Preparar Recibí"
-            if cd.button(txt_b, key=f"prep_pdf_{r_id}", use_container_width=True):
+            if cd.button(txt_b, key=f"{prefijo}_prep_pdf_{r_id}", use_container_width=True):
                 st.session_state[f"pdf_listo_{r_id}"] = generar_pdf_recibo(row).getvalue()
             if f"pdf_listo_{r_id}" in st.session_state:
-                cd.download_button(label="⬇️ Descargar PDF Listo", data=st.session_state[f"pdf_listo_{r_id}"], file_name=f"Justificante_{r_id}.pdf", mime="application/pdf", key=f"dl_pdf_{r_id}", use_container_width=True)
+                cd.download_button(label="⬇️ Descargar PDF Listo", data=st.session_state[f"pdf_listo_{r_id}"], file_name=f"Justificante_{r_id}.pdf", mime="application/pdf", key=f"{prefijo}_dl_pdf_{r_id}", use_container_width=True)
             
             if es_pend == 1:
-                if cd.button("🟢 Marcar como Pagado/Cobrado", key=f"liq_{r_id}", use_container_width=True, disabled=es_solo_lectura):
+                if cd.button("🟢 Marcar como Pagado/Cobrado", key=f"{prefijo}_liq_{r_id}", use_container_width=True, disabled=es_solo_lectura):
                     ejecutar_turso_http("UPDATE contabilidad SET pendiente = 0 WHERE id = ?", (int(r_id),))
                     registrar_auditoria(quien_opera, "MARCAR PAGADO/COBRADO", f"Asiento #{r_id} marcado pagado/cobrado ({r_imp:.2f} €)")
                     st.cache_data.clear()
                     st.rerun()
             elif r_com:
-                if cd.button("📷 Cargar Ticket", key=f"prep_img_{r_id}", use_container_width=True):
+                if cd.button("📷 Cargar Ticket", key=f"{prefijo}_prep_img_{r_id}", use_container_width=True):
                     st.session_state[f"img_lista_{r_id}"] = leer_archivo_nube(r_com)
                 if st.session_state.get(f"img_lista_{r_id}"):
-                    cd.download_button(label="⬇️ Descargar Ticket", data=st.session_state[f"img_lista_{r_id}"], file_name=r_com, key=f"dl_img_{r_id}", use_container_width=True)
+                    cd.download_button(label="⬇️ Descargar Ticket", data=st.session_state[f"img_lista_{r_id}"], file_name=r_com, key=f"{prefijo}_dl_img_{r_id}", use_container_width=True)
             
-            if cd.button("❌ Eliminar Asiento", key=f"del_{r_id}", disabled=es_solo_lectura, use_container_width=True):
+            if cd.button("❌ Eliminar Asiento", key=f"{prefijo}_del_{r_id}", disabled=es_solo_lectura, use_container_width=True):
                 st.session_state["confirmar_eliminar_asiento"] = r_id
             if st.session_state.get("confirmar_eliminar_asiento") == r_id and not es_solo_lectura:
                 cd.warning(f"¿Enviar el asiento #{r_id} a la papelera?")
                 ce1, ce2 = cd.columns(2)
-                if ce1.button("Sí, a la papelera", key=f"del_ok_{r_id}", use_container_width=True):
+                if ce1.button("Sí, a la papelera", key=f"{prefijo}_del_ok_{r_id}", use_container_width=True):
                     borrar_registro(r_id)
                     registrar_auditoria(quien_opera, "BORRADO ASIENTO", f"Eliminado asiento #{r_id} ({r_par}: {r_imp:.2f}€)")
                     st.session_state.pop("confirmar_eliminar_asiento", None)
                     st.cache_data.clear(); st.rerun()
-                if ce2.button("Cancelar", key=f"del_no_{r_id}", use_container_width=True):
+                if ce2.button("Cancelar", key=f"{prefijo}_del_no_{r_id}", use_container_width=True):
                     st.session_state.pop("confirmar_eliminar_asiento", None); st.rerun()
 def dibujar_tabla_traspasos(df_t):
     if df_t.empty:
@@ -346,6 +346,13 @@ ALIAS_PARTIDAS_ANTIGUAS = {
 }
 if not df_global.empty:
     df_global['Partida'] = df_global['Partida'].replace(ALIAS_PARTIDAS_ANTIGUAS)
+    for _col_num in ('id', 'Importe (€)', 'Pendiente'):
+        if _col_num in df_global.columns:
+            df_global[_col_num] = pd.to_numeric(df_global[_col_num], errors='coerce').fillna(0)
+    if 'Pendiente' in df_global.columns:
+        df_global['Pendiente'] = df_global['Pendiente'].astype(int)
+    if 'id' in df_global.columns:
+        df_global['id'] = df_global['id'].astype(int)
 cursor = conn.cursor(); cursor.execute("SELECT caja_inicio, banco_inicio FROM saldos_iniciales WHERE id = 1"); s_ini = cursor.fetchone()
 if s_ini:
     caja_ini, banco_ini = s_ini
@@ -362,7 +369,7 @@ if df_traspasos_calc.empty:
     df_traspasos_calc = pd.DataFrame(columns=['origen', 'destino', 'importe'])
 
 # Leemos también los registros que están marcados expresamente como pendientes
-cols_p, rows_p = ejecutar_turso_http("SELECT id FROM contabilidad WHERE COALESCE(pendiente, 0) = 1 AND COALESCE(eliminado, 0) = 0")
+cols_p, rows_p = ejecutar_turso_http("SELECT id FROM contabilidad WHERE CAST(COALESCE(pendiente, 0) AS INTEGER) = 1 AND CAST(COALESCE(eliminado, 0) AS INTEGER) = 0")
 lista_pendientes = [f[0] for f in rows_p] if rows_p else []
 
 # Calculamos Ingresos y Gastos usando estrictamente tu tabla df_global original
@@ -389,6 +396,21 @@ tr_out_b = df_traspasos_calc.loc[df_traspasos_calc['origen'] == 'Banco', 'import
 # Consolidación final de los tres marcadores de la cabecera
 s_caja = caja_ini + ing_caja - gas_caja + tr_in_c - tr_out_c
 s_banco = banco_ini + ing_banco - gas_banco + tr_in_b - tr_out_b
+# Totales pendientes (resto de pagos/cobros parciales y operaciones pendientes):
+# se suman directamente en la base de datos para que la cabecera refleje siempre lo que hay guardado.
+_pend_cobro = _pend_pago = 0.0
+try:
+    _cols_tp, _rows_tp = ejecutar_turso_http("SELECT tipo, COALESCE(SUM(importe), 0) FROM contabilidad WHERE CAST(COALESCE(pendiente, 0) AS INTEGER) = 1 AND CAST(COALESCE(eliminado, 0) AS INTEGER) = 0 GROUP BY tipo")
+    for _tipo_tp, _suma_tp in (_rows_tp or []):
+        if str(_tipo_tp).strip() == 'Ingreso':
+            _pend_cobro = float(_suma_tp or 0)
+        elif str(_tipo_tp).strip() == 'Gasto':
+            _pend_pago = float(_suma_tp or 0)
+except Exception:
+    if not df_global.empty and "Pendiente" in df_global.columns:
+        _pend_fb = df_global[df_global["Pendiente"].fillna(0).astype(int) == 1]
+        _pend_cobro = float(_pend_fb.loc[_pend_fb["Tipo"] == "Ingreso", "Importe (€)"].sum())
+        _pend_pago = float(_pend_fb.loc[_pend_fb["Tipo"] == "Gasto", "Importe (€)"].sum())
 # --- FIN DEL REEMPLAZO DE LA CABECERA ---
 # --- REPARACIÓN DE CABECERA, MODO MÓVIL AUTOMÁTICO Y SALDOS ---
 if "usr_activo" not in st.session_state: 
@@ -421,6 +443,14 @@ if modo_movil:
     cm1.metric("🏪 Caja Física", f"{fmt_eur(s_caja)}")
     cm2.metric("🏦 Banco", f"{fmt_eur(s_banco)}")
     st.markdown(f"**💰 Total Cofradía:** `{fmt_eur((s_caja + s_banco))}`")
+    cp1, cp2 = st.columns(2)
+    cp1.metric("⏳ Pendiente de cobro", fmt_eur(_pend_cobro))
+    cp2.metric("⏳ Pendiente de pago", fmt_eur(_pend_pago))
+    _df_pend_movil = df_global[df_global["Pendiente"].fillna(0).astype(int) == 1] if not df_global.empty and "Pendiente" in df_global.columns else df_global.iloc[0:0]
+    if not _df_pend_movil.empty:
+        with st.expander(f"⏳ Pendientes de pago/cobro ({len(_df_pend_movil)}): pulsa aquí para pagar/cobrar el resto", expanded=False):
+            st.caption("El resto de un pago/cobro parcial ya está guardado como pendiente: no lo metas de nuevo. Cuando lo pagues o cobres, pulsa «🟢 Marcar como Pagado/Cobrado» en su apunte y el saldo se moverá en ese momento.")
+            dibujar_tabla_movimientos(_df_pend_movil, prefijo="movil_pend")
     st.markdown("---")
     st.markdown("#### ⚡ Apunte Rápido desde Móvil")
     m_tipo = st.radio("Operación:", ["Gasto", "Ingreso"], horizontal=True, key="m_tipo")
@@ -523,11 +553,6 @@ if es_solo_lectura:
 
 # 4. Si es ordenador de escritorio, muestra las tarjetas normales y el identificador
 mostrar_saldos = st.toggle("👁️ Mostrar saldos", value=False)
-_pend_cobro = _pend_pago = 0.0
-if not df_global.empty and "Pendiente" in df_global.columns:
-    _pend = df_global[df_global["Pendiente"].fillna(0).astype(int) == 1]
-    _pend_cobro = float(_pend.loc[_pend["Tipo"] == "Ingreso", "Importe (€)"].sum())
-    _pend_pago = float(_pend.loc[_pend["Tipo"] == "Gasto", "Importe (€)"].sum())
 _oculto = "**** €"
 c1, c2, c3 = st.columns(3)
 c1.metric("🏪 Saldo Real en Caja Física", fmt_eur(s_caja) if mostrar_saldos else _oculto)
@@ -917,6 +942,13 @@ with p_reg:
                 st.error(f"Error al leer el Excel del borrador: {e}")
 
 with p_fil:
+    _df_pendientes = df_global[df_global["Pendiente"].fillna(0).astype(int) == 1] if not df_global.empty and "Pendiente" in df_global.columns else df_global.iloc[0:0]
+    with st.expander(f"⏳ Pendientes de pago/cobro ({len(_df_pendientes)}): aquí se paga/cobra el resto de un parcial", expanded=not _df_pendientes.empty):
+        if _df_pendientes.empty:
+            st.caption("No hay nada pendiente de pago ni de cobro.")
+        else:
+            st.caption("El resto de un pago/cobro parcial ya está guardado como pendiente: no lo metas de nuevo como movimiento. Cuando lo pagues o cobres, pulsa «🟢 Marcar como Pagado/Cobrado» en su apunte y el saldo de caja/banco se moverá en ese momento.")
+            dibujar_tabla_movimientos(_df_pendientes, prefijo="pendientes")
     f_texto = st.text_input("🔎 Buscar apunte:", placeholder="Ej: cerveza, cuota, factura, nombre...", key="f_texto")
     with st.expander("⚙️ Filtros avanzados", expanded=False):
         cf1, cf2, cf3 = st.columns(3)
