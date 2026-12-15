@@ -45,9 +45,11 @@ def generar_excel(df, agrupar=False):
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         datos.to_excel(writer, index=False, sheet_name="Contabilidad")
         ws = writer.sheets["Contabilidad"]
-        fmt = '#,##0.00 "€"'
+        # Formato español forzado: miles con punto y céntimos con coma (1.234,56 €),
+        # independientemente del idioma configurado en Excel/LibreOffice.
+        fmt = '[$-C0A]#,##0.00 "€"'
         for col_idx, col in enumerate(datos.columns, 1):
-            if "€" in str(col) or str(col).lower() == "importe":
+            if "€" in str(col) or str(col).lower() in ("importe", "presupuestado", "ejecutado", "diferencia"):
                 for row in range(2, len(datos) + 2):
                     ws.cell(row=row, column=col_idx).number_format = fmt
         if {"Gasto €", "Ingreso €"}.issubset(datos.columns) and len(datos):
