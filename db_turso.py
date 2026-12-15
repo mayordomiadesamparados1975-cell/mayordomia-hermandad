@@ -124,7 +124,7 @@ def conectar_bd():
     conn = TursoConn()
     if "bd_inicializada" not in st.session_state:
         cursor = conn.cursor()
-        cursor.execute("CREATE TABLE IF NOT EXISTS contabilidad (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT NOT NULL, tipo TEXT NOT NULL, origen_destino TEXT NOT NULL, partida TEXT NOT NULL, proveedor TEXT DEFAULT '', num_factura TEXT DEFAULT '', concepto TEXT NOT NULL, forma_pago TEXT NOT NULL, importe REAL NOT NULL CHECK (importe > 0), comprobante TEXT, eliminado INTEGER DEFAULT 0, pendiente INTEGER DEFAULT 0)")
+        cursor.execute("CREATE TABLE IF NOT EXISTS contabilidad (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT NOT NULL, tipo TEXT NOT NULL, origen_destino TEXT NOT NULL, partida TEXT NOT NULL, proveedor TEXT DEFAULT '', num_factura TEXT DEFAULT '', concepto TEXT NOT NULL, forma_pago TEXT NOT NULL, importe REAL NOT NULL CHECK (importe > 0), comprobante TEXT, eliminado INTEGER DEFAULT 0, pendiente INTEGER DEFAULT 0, observaciones TEXT DEFAULT '')")
         try: cursor.execute("ALTER TABLE contabilidad ADD COLUMN eliminado INTEGER DEFAULT 0")
         except: pass
         try: cursor.execute("ALTER TABLE contabilidad ADD COLUMN pendiente INTEGER DEFAULT 0")
@@ -132,6 +132,8 @@ def conectar_bd():
         try: cursor.execute("ALTER TABLE contabilidad ADD COLUMN proveedor TEXT DEFAULT ''")
         except: pass
         try: cursor.execute("ALTER TABLE contabilidad ADD COLUMN num_factura TEXT DEFAULT ''")
+        except: pass
+        try: cursor.execute("ALTER TABLE contabilidad ADD COLUMN observaciones TEXT DEFAULT ''")
         except: pass
         cursor.execute("CREATE TABLE IF NOT EXISTS traspasos_internos (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT NOT NULL, origen TEXT NOT NULL, destino TEXT NOT NULL, importe REAL NOT NULL CHECK (importe > 0), concepto TEXT NOT NULL)")
         cursor.execute("CREATE TABLE IF NOT EXISTS partidas_personalizadas (id INTEGER PRIMARY KEY AUTOINCREMENT, tipo TEXT NOT NULL, nombre TEXT NOT NULL UNIQUE)")
@@ -223,7 +225,7 @@ def generar_backup_zip():
 
 def restaurar_backup_zip(archivo_zip):
     tablas_permitidas = {
-        "contabilidad": {"id","fecha","tipo","origen_destino","partida","proveedor","num_factura","concepto","forma_pago","importe","comprobante","eliminado","pendiente"},
+        "contabilidad": {"id","fecha","tipo","origen_destino","partida","proveedor","num_factura","concepto","forma_pago","importe","comprobante","eliminado","pendiente","observaciones"},
         "partidas_personalizadas": {"id","tipo","nombre"},
         "saldos_iniciales": {"id","caja_inicio","banco_inicio"},
         "presupuestos": {"partida","tipo","importe_presupuestado"},

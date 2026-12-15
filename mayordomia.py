@@ -21,6 +21,48 @@ def fmt_eur(valor):
         v = 0.0
     return f"{v:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
 
+def fmt_tabla_eur(df):
+    """Copia para pantalla con importes 1.234,56 € (separador de miles)."""
+    if df is None or getattr(df, "empty", True):
+        return df
+    out = df.copy()
+    for col in out.columns:
+        if "€" in str(col) or str(col).lower() in ("importe", "presupuestado", "ejecutado", "diferencia"):
+            out[col] = out[col].apply(fmt_eur)
+    return out
+
+def generar_excel(df, agrupar=False):
+    """Excel con Gasto € e Ingreso € separados, autosumas y formato 1.234,56 €."""
+    datos = df.copy() if df is not None else pd.DataFrame()
+    if agrupar and "Partida" in datos.columns:
+        datos = datos.sort_values(by=["Partida", "Fecha"] if "Fecha" in datos.columns else ["Partida"])
+    if {"Tipo", "Importe (€)"}.issubset(datos.columns):
+        importes = pd.to_numeric(datos["Importe (€)"], errors="coerce").fillna(0)
+        datos["Gasto €"] = [float(v) if t == "Gasto" else None for t, v in zip(datos["Tipo"], importes)]
+        datos["Ingreso €"] = [float(v) if t == "Ingreso" else None for t, v in zip(datos["Tipo"], importes)]
+        datos = datos.drop(columns=["Importe (€)"])
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        datos.to_excel(writer, index=False, sheet_name="Contabilidad")
+        ws = writer.sheets["Contabilidad"]
+        fmt = '#,##0.00 "€"'
+        for col_idx, col in enumerate(datos.columns, 1):
+            if "€" in str(col) or str(col).lower() == "importe":
+                for row in range(2, len(datos) + 2):
+                    ws.cell(row=row, column=col_idx).number_format = fmt
+        if {"Gasto €", "Ingreso €"}.issubset(datos.columns) and len(datos):
+            from openpyxl.utils import get_column_letter
+            fila_total = len(datos) + 2
+            ws.cell(row=fila_total, column=1, value="TOTAL").font = __import__("openpyxl.styles", fromlist=["Font"]).Font(bold=True)
+            for nombre in ("Gasto €", "Ingreso €"):
+                letra = get_column_letter(list(datos.columns).index(nombre) + 1)
+                celda = ws.cell(row=fila_total, column=list(datos.columns).index(nombre) + 1)
+                celda.value = f"=SUM({letra}2:{letra}{len(datos) + 1})"
+                celda.number_format = fmt
+                celda.font = __import__("openpyxl.styles", fromlist=["Font"]).Font(bold=True)
+    buf.seek(0)
+    return buf.getvalue()
+
 def aviso_ok(mensaje):
     st.session_state["mensaje_ok"] = mensaje
 
@@ -155,7 +197,7 @@ def dibujar_tabla_movimientos(df_f):
     df_pagina = df_f.iloc[inicio:fin]
 
     for idx, row in df_pagina.iterrows():
-        r_id = row.get('id'); r_tipo = row.get('Tipo'); r_cue = row.get('Cuenta'); r_par = row.get('Partida'); r_prov = str(row.get('Proveedor', '') or '').strip(); r_fac = str(row.get('Nº Factura', '') or '').strip(); r_con = row.get('Concepto'); r_fec = row.get('Fecha'); r_pag = row.get('Forma Pago'); r_imp = float(row.get('Importe (€)')); r_com = row.get('Comprobante')
+        r_id = row.get('id'); r_tipo = row.get('Tipo'); r_cue = row.get('Cuenta'); r_par = row.get('Partida'); r_prov = str(row.get('Proveedor', '') or '').strip(); r_fac = str(row.get('Nº Factura', '') or '').strip(); r_con = row.get('Concepto'); r_obs = str(row.get('Observaciones', '') or '').strip(); r_fec = row.get('Fecha'); r_pag = row.get('Forma Pago'); r_imp = float(row.get('Importe (€)')); r_com = row.get('Comprobante')
         es_pend = int(row.get('Pendiente', 0)) if pd.notna(row.get('Pendiente')) else 0
 
         with st.container(border=True):
@@ -164,7 +206,8 @@ def dibujar_tabla_movimientos(df_f):
             txt_p = " <span style='color:#d97706; font-weight:bold; font-size:11px; background:#fef3c7; padding:2px 6px; border-radius:3px;'>⏳ PENDIENTE</span>" if es_pend == 1 else ""
             txt_prov = f" <span style='color:#800020; font-weight:bold;'>[{html.escape(r_prov)}]</span>" if r_prov else ""
             txt_fac = f" <span style='color:#4b5563; font-size:11.5px; background:#f3f4f6; padding:1px 5px; border-radius:3px;'>Doc: {html.escape(r_fac)}</span>" if r_fac else ""
-            cb.markdown(f"**{html.escape(str(r_par))}**{txt_prov}{txt_fac} - {html.escape(str(r_con))}{txt_p}<br/><small style='color:gray;'>{html.escape(str(r_fec))} | {html.escape(str(r_pag))} ({html.escape(str(r_cue))})</small>", unsafe_allow_html=True)
+            txt_obs = f"<br/><small style='color:#4b5563;'>Observaciones: {html.escape(r_obs)}</small>" if r_obs else ""
+            cb.markdown(f"**{html.escape(str(r_par))}**{txt_prov}{txt_fac} - {html.escape(str(r_con))}{txt_p}{txt_obs}<br/><small style='color:gray;'>{html.escape(str(r_fec))} | {html.escape(str(r_pag))} ({html.escape(str(r_cue))})</small>", unsafe_allow_html=True)
             c_val = "green" if r_tipo == 'Ingreso' else "red"
             cc.markdown(f"<h4 style='color:{c_val}; margin:0;'>{fmt_eur(r_imp)}</h4>", unsafe_allow_html=True)
             
@@ -253,7 +296,11 @@ def dibujar_tabla_traspasos(df_t):
         else:
             st.caption("No existe ningún traspaso con ese número.")
 conn = conectar_bd()
-df_global = leer_tabla_turso("SELECT id, fecha as 'Fecha', tipo as 'Tipo', origen_destino as 'Cuenta', partida as 'Partida', COALESCE(proveedor, '') as 'Proveedor', COALESCE(num_factura, '') as 'Nº Factura', concepto as 'Concepto', forma_pago as 'Forma Pago', importe as 'Importe (€)', comprobante as 'Comprobante', COALESCE(pendiente, 0) as 'Pendiente' FROM contabilidad WHERE COALESCE(eliminado, 0) = 0 ORDER BY id DESC")
+try:
+    ejecutar_turso_http("ALTER TABLE contabilidad ADD COLUMN observaciones TEXT DEFAULT ''")
+except Exception:
+    pass  # Ya existe: no se toca ningún dato.
+df_global = leer_tabla_turso("SELECT id, fecha as 'Fecha', tipo as 'Tipo', origen_destino as 'Cuenta', partida as 'Partida', COALESCE(proveedor, '') as 'Proveedor', COALESCE(num_factura, '') as 'Nº Factura', concepto as 'Concepto', COALESCE(observaciones, '') as 'Observaciones', forma_pago as 'Forma Pago', importe as 'Importe (€)', comprobante as 'Comprobante', COALESCE(pendiente, 0) as 'Pendiente' FROM contabilidad WHERE COALESCE(eliminado, 0) = 0 ORDER BY id DESC")
 ALIAS_PARTIDAS_ANTIGUAS = {
     "LH1 - Mantenimiento y Suministros": "QH9 - Otros suministros y conservación",
     "AH1 - Cultos y Función Principal": "TH2 - Actividades de evangelización: catequesis y cultos",
@@ -347,6 +394,7 @@ if modo_movil:
     m_proveedor = st.text_input("Proveedor / Hermano (Opcional):", placeholder="Ej: Cerería Bellido / Manuel García", key="m_prov")
     m_factura = st.text_input("Nº Ticket / Factura (Opcional):", placeholder="Ej: F-2026/104", key="m_fac")
     m_concepto = st.text_input("Detalle (¿Qué o quién?):", placeholder="Ej: Compra de cera / Limosna", key="m_con")
+    m_observaciones = st.text_area("Observaciones (opcional):", placeholder="Algo más que dejar claro...", key="m_obs")
     m_importe = st.number_input("Importe (€):", value=0.0, step=1.0, format="%.2f", key="m_imp")
     m_foto = st.file_uploader("📸 Hacer Foto al Ticket / Recibo:", type=["png", "jpg", "jpeg", "pdf"], key="m_foto", disabled=es_solo_lectura)
 
@@ -367,10 +415,10 @@ if modo_movil:
                     n_arc = nombre_archivo_seguro(m_foto.name)
                     guardar_archivo_nube(n_arc, m_foto.getbuffer())
                 conn = conectar_bd(); cur = conn.cursor()
-                cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)", (ahora_madrid().strftime("%Y-%m-%d %H:%M"), m_tipo, m_cuenta, m_partida, m_proveedor.strip(), m_factura.strip(), m_concepto.strip(), m_pago, m_importe, n_arc))
+                cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)", (ahora_madrid().strftime("%Y-%m-%d %H:%M"), m_tipo, m_cuenta, m_partida, m_proveedor.strip(), m_factura.strip(), m_concepto.strip(), m_observaciones.strip(), m_pago, m_importe, n_arc))
                 conn.commit(); conn.sync()
                 registrar_auditoria(quien_opera, "NUEVO ASIENTO MÓVIL", f"{m_tipo} de {float(m_importe):.2f} € en {m_cuenta} ({m_partida} - {m_concepto.strip()[:40]})")
-                for _k in ("m_prov", "m_fac", "m_con", "m_imp", "m_foto"):
+                for _k in ("m_prov", "m_fac", "m_con", "m_obs", "m_imp", "m_foto"):
                     st.session_state.pop(_k, None)
                 st.cache_data.clear()
                 aviso_ok("✅ Apunte registrado correctamente."); st.rerun()
@@ -526,6 +574,7 @@ with p_reg:
         if coincidencia and coincidencia.lower() != prov_escrito.strip().lower():
             st.caption(f"✨ Completado con historial: **{coincidencia}**")
         concepto = st.text_input("Detalle específico:", placeholder="Ej: Compra de cirios para Altar de Cultos", key=f"reg_concepto_{_fv}")
+        observaciones = st.text_area("Observaciones (opcional):", placeholder="Algo más específico que dejar claro...", key=f"reg_observaciones_{_fv}")
         c_sub1, c_sub2 = st.columns(2)
         with c_sub1:
             num_factura = st.text_input("Nº Ticket / Factura:", placeholder="Ej: FAC-2026/089", key=f"reg_factura_{_fv}")
@@ -552,7 +601,7 @@ with p_reg:
                     n_arc = nombre_archivo_seguro(up_file.name)
                     guardar_archivo_nube(n_arc, up_file.getbuffer())
                 conn = conectar_bd(); cursor = conn.cursor()
-                cursor.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)", (ahora_madrid().strftime("%Y-%m-%d %H:%M"), tipo, cuenta, partida, proveedor_nuevo.strip(), num_factura.strip(), concepto, forma_pago, importe, n_arc, 1 if es_pendiente else 0))
+                cursor.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)", (ahora_madrid().strftime("%Y-%m-%d %H:%M"), tipo, cuenta, partida, proveedor_nuevo.strip(), num_factura.strip(), concepto.strip(), observaciones.strip(), forma_pago, importe, n_arc, 1 if es_pendiente else 0))
                 conn.commit(); conn.sync()
                 registrar_auditoria(quien_opera, "NUEVO ASIENTO", f"{tipo} de {float(importe):.2f} € en {cuenta} ({partida} - {concepto[:40]})")
                 st.session_state["form_registro_version"] = _fv + 1
@@ -749,22 +798,32 @@ with p_reg:
                 st.error(f"Error al leer el Excel del borrador: {e}")
 
 with p_fil:
-    f_texto = st.text_input("🔎 Buscar apunte:", placeholder="Ej: cerveza, cuota, factura, nombre...")
+    f_texto = st.text_input("🔎 Buscar apunte:", placeholder="Ej: cerveza, cuota, factura, nombre...", key="f_texto")
     with st.expander("⚙️ Filtros avanzados", expanded=False):
         cf1, cf2, cf3 = st.columns(3)
-        with cf1: f_cuenta = st.selectbox("Cuenta:", ["Todas", "Caja", "Banco"]); f_tipo = st.selectbox("Tipo:", ["Todos", "Ingreso", "Gasto"])
-        with cf2: f_pago = st.selectbox("Forma Pago:", ["Todas", "Efectivo", "Tarjeta / TPV Físico", "Domiciliación Bancaria", "Transferencia Bancaria", "Cargo / Comisión Bancaria"])
+        with cf1: f_cuenta = st.selectbox("Cuenta:", ["Todas", "Caja", "Banco"], key="f_cuenta"); f_tipo = st.selectbox("Tipo:", ["Todos", "Ingreso", "Gasto"], key="f_tipo")
+        with cf2: f_pago = st.selectbox("Forma Pago:", ["Todas", "Efectivo", "Tarjeta / TPV Físico", "Domiciliación Bancaria", "Transferencia Bancaria", "Cargo / Comisión Bancaria"], key="f_pago")
         with cf3:
-            try: r_fechas = st.date_input("Rango Fechas:", value=(date.today().replace(month=1, day=1), date.today()))
+            try: r_fechas = st.date_input("Rango Fechas:", value=(date.today().replace(month=1, day=1), date.today()), key="f_fechas")
             except: r_fechas = date.today()
         col_f1, col_f2 = st.columns(2)
         with col_f1:
             partidas_disponibles = sorted(list(df_global['Partida'].dropna().unique())) if not df_global.empty else []
-            f_partidas = st.multiselect("Filtrar por Partidas / Conceptos específicos (vacío = todas):", partidas_disponibles, default=[])
+            f_partidas = st.multiselect("Filtrar por Partidas / Conceptos específicos (vacío = todas):", partidas_disponibles, default=[], key="f_partidas")
         with col_f2:
             proveedores_disp = sorted([p for p in df_global['Proveedor'].dropna().unique() if str(p).strip() != ""]) if not df_global.empty else []
-            f_proveedor = st.selectbox("Filtrar por Proveedor / Hermano:", ["Todos"] + proveedores_disp)
-        agrupar_conceptos = st.checkbox("📊 Agrupar informe por Conceptos / Partidas (con subtotales en PDF y hoja resumen en Excel)", value=False)
+            f_proveedor = st.selectbox("Filtrar por Proveedor / Hermano:", ["Todos"] + proveedores_disp, key="f_proveedor")
+        agrupar_conceptos = st.checkbox("📊 Agrupar informe por Conceptos / Partidas (con subtotales en PDF y hoja resumen en Excel)", value=False, key="f_agrupar")
+        def _restablecer_filtros():
+            st.session_state["f_texto"] = ""
+            st.session_state["f_cuenta"] = "Todas"
+            st.session_state["f_tipo"] = "Todos"
+            st.session_state["f_pago"] = "Todas"
+            st.session_state["f_fechas"] = (date.today().replace(month=1, day=1), date.today())
+            st.session_state["f_partidas"] = []
+            st.session_state["f_proveedor"] = "Todos"
+            st.session_state["f_agrupar"] = False
+        st.button("↩️ RESTABLECER FILTROS", on_click=_restablecer_filtros, use_container_width=True)
 
     with st.expander("✏️ PANEL CENTRAL DE EDICIÓN (Modificar Asientos o Añadir Fotos)", expanded=False):
         st.caption("Introduce el número de asiento (ej: 14) para modificar cualquier dato o adjuntarle una imagen/ticket.")
@@ -786,6 +845,7 @@ with p_fil:
                 ed_pag = c_ed2.selectbox("Forma de Pago:", opciones_pago, index=idx_pago, key=f"cef_pag_{id_a_editar}")
                 ed_fac = c_ed2.text_input("Nº Ticket / Factura:", value=str(r_edit.get('Nº Factura', '')), key=f"cef_fac_{id_a_editar}")
                 ed_con = c_ed2.text_input("Concepto:", value=str(r_edit.get('Concepto')), key=f"cef_con_{id_a_editar}")
+                ed_obs = c_ed2.text_area("Observaciones:", value=str(r_edit.get('Observaciones', '') or ''), key=f"cef_obs_{id_a_editar}")
                 ed_imp = c_ed2.number_input("Importe (€):", value=float(r_edit.get('Importe (€)')), step=1.0, key=f"cef_imp_{id_a_editar}")
                 ed_file = st.file_uploader("📷 Añadir o Cambiar Foto del Ticket/Recibo:", type=["png", "jpg", "jpeg", "pdf"], key=f"cef_file_{id_a_editar}", disabled=es_solo_lectura)
 
@@ -798,7 +858,7 @@ with p_fil:
                         n_arc = nombre_archivo_seguro(ed_file.name)
                         guardar_archivo_nube(n_arc, ed_file.getbuffer())
                     conn = conectar_bd(); cur = conn.cursor()
-                    cur.execute("UPDATE contabilidad SET fecha=?, origen_destino=?, partida=?, proveedor=?, forma_pago=?, num_factura=?, concepto=?, importe=?, comprobante=? WHERE id=?", (ed_fec, ed_cue, ed_par, ed_prov.strip(), ed_pag, ed_fac.strip(), ed_con, ed_imp, n_arc, id_a_editar))
+                    cur.execute("UPDATE contabilidad SET fecha=?, origen_destino=?, partida=?, proveedor=?, forma_pago=?, num_factura=?, concepto=?, observaciones=?, importe=?, comprobante=? WHERE id=?", (ed_fec, ed_cue, ed_par, ed_prov.strip(), ed_pag, ed_fac.strip(), ed_con.strip(), ed_obs.strip(), ed_imp, n_arc, id_a_editar))
                     conn.commit(); conn.sync()
                     registrar_auditoria(quien_opera, "EDITAR ASIENTO", f"Asiento #{id_a_editar}: {float(r_edit.get('Importe (€)')):.2f} € → {float(ed_imp):.2f} €; concepto «{str(r_edit.get('Concepto'))[:40]}» → «{ed_con.strip()[:40]}»")
                     st.cache_data.clear()
@@ -813,7 +873,7 @@ with p_fil:
     if f_pago != "Todas": df_f = df_f.loc[df_f['Forma Pago'] == f_pago]
     if f_partidas: df_f = df_f.loc[df_f['Partida'].isin(f_partidas)]
     if f_proveedor != "Todos": df_f = df_f.loc[df_f['Proveedor'] == f_proveedor]
-    if f_texto: df_f = df_f.loc[df_f['Concepto'].str.contains(f_texto, case=False) | df_f['Partida'].str.contains(f_texto, case=False) | df_f['Proveedor'].str.contains(f_texto, case=False) | df_f['Nº Factura'].str.contains(f_texto, case=False)]
+    if f_texto: df_f = df_f.loc[df_f['Concepto'].str.contains(f_texto, case=False) | df_f['Partida'].str.contains(f_texto, case=False) | df_f['Proveedor'].str.contains(f_texto, case=False) | df_f['Nº Factura'].str.contains(f_texto, case=False) | df_f['Observaciones'].str.contains(f_texto, case=False)]
     if isinstance(r_fechas, tuple) and len(r_fechas) == 2:
         f_ini_d, f_fin_d = r_fechas
         df_f = df_f.loc[(df_f['Fecha'] >= f_ini_d.strftime("%Y-%m-%d")) & (df_f['Fecha'] <= (f_fin_d.strftime("%Y-%m-%d") + " 23:59"))]
@@ -926,7 +986,7 @@ with p_pre:
             tablas_tot[tipo_comp] = df_tot
 
             with st.expander(f"{icono_t} Comparativa Presupuestado vs Ejecutado ({tipo_comp}s) — Total Ejecutado: {fmt_eur(tot_e)}", expanded=False):
-                st.dataframe(df_tot, use_container_width=True, hide_index=True)
+                st.dataframe(fmt_tabla_eur(df_tot), use_container_width=True, hide_index=True)
                 c_pdf, c_ex, c_gr = st.columns((1, 1, 1.5))
                 with c_pdf:
                     st.download_button(f"📄 PDF {tipo_comp}s", data=generar_pdf_presupuesto(df_tot, tipo_comp), file_name=f"Presupuestos_{tipo_comp}s.pdf", mime="application/pdf", key=f"btn_pdf_{tipo_comp}", use_container_width=True)
@@ -947,9 +1007,9 @@ with p_pre:
             with cp_arz3:
                 st.download_button(label="📊 Excel Oficial Palacio (Letras)", data=excel_arz, file_name=f"Cuentas_Palacio_Arzobispal_Sevilla_{date.today().year}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
             st.markdown("**1. Resumen Oficial Agrupado por Grupos Principales (2 letras):**")
-            st.dataframe(df_r3, use_container_width=True, hide_index=True)
+            st.dataframe(fmt_tabla_eur(df_r3), use_container_width=True, hide_index=True)
             st.markdown("**2. Desglose Específico por Subcuentas (2 letras + número):**")
-            st.dataframe(df_d8, use_container_width=True, hide_index=True)
+            st.dataframe(fmt_tabla_eur(df_d8), use_container_width=True, hide_index=True)
 
 with p_con:
     col_c1, col_c2 = st.columns(2)
@@ -1227,7 +1287,7 @@ with p_con:
                         df_h = df_h[mask]
 
                     cols_ver = [c for c in ["id", "fecha", "tipo", "origen_destino", "partida", "proveedor", "concepto", "forma_pago", "importe"] if c in df_h.columns]
-                    st.dataframe(df_h[cols_ver], use_container_width=True, hide_index=True)
+                    st.dataframe(fmt_tabla_eur(df_h[cols_ver]), use_container_width=True, hide_index=True)
 
                 if "traspasos_internos" in datos_h and len(datos_h["traspasos_internos"].get("rows", [])) > 0:
                     with st.expander("🔄 Movimientos Internos de Tesorería del Respaldo (Caja ↔ Banco)", expanded=True):
