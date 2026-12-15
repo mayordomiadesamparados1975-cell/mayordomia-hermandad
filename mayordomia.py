@@ -94,6 +94,24 @@ def desglose_parcial(importe_total, importe_liquidado):
         return None
     return total, liquidado, round(total - liquidado, 2)
 
+def fmt_cantidad(valor):
+    try:
+        v = float(valor)
+    except Exception:
+        v = 0.0
+    txt = f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return txt.rstrip("0").rstrip(",") if "," in txt else txt
+
+def total_cantidad(cantidad, precio_unidad):
+    try:
+        c, pr = float(cantidad), float(precio_unidad)
+    except Exception:
+        return 0.0
+    return round(c * pr, 2) if c > 0 and pr > 0 else 0.0
+
+def nota_cantidad(cantidad, precio_unidad):
+    return f"Más detalle: {fmt_cantidad(cantidad)} × {fmt_eur(precio_unidad)} = {fmt_eur(total_cantidad(cantidad, precio_unidad))}."
+
 def nota_parcial(tipo, total, liquidado, pendiente):
     verbo = "cobrado" if tipo == "Ingreso" else "pagado"
     falta = "cobrar" if tipo == "Ingreso" else "pagar"
@@ -413,9 +431,15 @@ if modo_movil:
     m_factura = st.text_input("Nº Ticket / Factura (Opcional):", placeholder="Ej: F-2026/104", key="m_fac")
     m_concepto = st.text_input("Detalle (¿Qué o quién?):", placeholder="Ej: Compra de cera / Limosna", key="m_con")
     m_observaciones = st.text_area("Observaciones (opcional):", placeholder="Algo más que dejar claro...", key="m_obs")
+    m_es_detalle = st.checkbox("🧮 Más detalle: cantidad × precio por unidad", value=False, key="m_detalle")
+    m_cantidad = m_precio = 0.0
+    if m_es_detalle:
+        m_cantidad = st.number_input("Cantidad:", value=0.0, step=1.0, format="%.2f", key="m_cantidad")
+        m_precio = st.number_input("Precio por unidad (€):", value=0.0, step=0.5, format="%.2f", key="m_precio")
+        st.caption(f"Total calculado: **{fmt_eur(total_cantidad(m_cantidad, m_precio))}**")
     m_es_parcial = st.checkbox("💶 Pago/cobro parcial (queda un resto pendiente)", value=False, key="m_parcial")
     if m_es_parcial:
-        m_importe = st.number_input("Importe TOTAL (€):", value=0.0, step=1.0, format="%.2f", key="m_imp")
+        m_importe = total_cantidad(m_cantidad, m_precio) if m_es_detalle else st.number_input("Importe TOTAL (€):", value=0.0, step=1.0, format="%.2f", key="m_imp")
         m_liquidado = st.number_input("Pagado/cobrado ahora (€):", value=0.0, step=1.0, format="%.2f", key="m_liquidado")
         _m_desglose = desglose_parcial(m_importe, m_liquidado)
         if _m_desglose:
@@ -423,7 +447,7 @@ if modo_movil:
         else:
             st.caption("⚠️ Lo pagado/cobrado no puede superar el total.")
     else:
-        m_importe = st.number_input("Importe (€):", value=0.0, step=1.0, format="%.2f", key="m_imp")
+        m_importe = total_cantidad(m_cantidad, m_precio) if m_es_detalle else st.number_input("Importe (€):", value=0.0, step=1.0, format="%.2f", key="m_imp")
         m_liquidado = m_importe
     m_foto = st.file_uploader("📸 Hacer Foto al Ticket / Recibo:", type=["png", "jpg", "jpeg", "pdf"], key="m_foto", disabled=es_solo_lectura)
 
@@ -434,7 +458,9 @@ if modo_movil:
     else:
         if st.button("✅ GUARDAR APUNTE AHORA", use_container_width=True, disabled=es_solo_lectura, key="m_btn_save"):
             _m_desglose = desglose_parcial(m_importe, m_liquidado) if m_es_parcial else None
-            if not importe_valido(m_importe):
+            if m_es_detalle and not total_cantidad(m_cantidad, m_precio):
+                st.error("Revisa la cantidad y el precio por unidad: deben ser mayores que cero. No se ha guardado nada.")
+            elif not importe_valido(m_importe):
                 st.error("El importe debe ser mayor que cero. No se ha guardado nada.")
             elif m_es_parcial and not _m_desglose:
                 st.error("Revisa el parcial: lo pagado/cobrado debe estar entre 0 y el importe total. No se ha guardado nada.")
@@ -448,9 +474,10 @@ if modo_movil:
                     guardar_archivo_nube(n_arc, m_foto.getbuffer())
                 conn = conectar_bd(); cur = conn.cursor()
                 _fecha_m = ahora_madrid().strftime("%Y-%m-%d %H:%M")
+                _obs_base_m = (m_observaciones.strip() + " " if m_observaciones.strip() else "") + (nota_cantidad(m_cantidad, m_precio) + " " if m_es_detalle else "")
                 if m_es_parcial:
                     _total_m, _liq_m, _pen_m = _m_desglose
-                    _obs_m = (m_observaciones.strip() + " " if m_observaciones.strip() else "") + nota_parcial(m_tipo, _total_m, _liq_m, _pen_m)
+                    _obs_m = _obs_base_m + nota_parcial(m_tipo, _total_m, _liq_m, _pen_m)
                     # Primero el resto pendiente (no mueve saldo) y después lo liquidado.
                     if _pen_m > 0:
                         cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)", (_fecha_m, m_tipo, m_cuenta, m_partida, m_proveedor.strip(), m_factura.strip(), m_concepto.strip() + " (resto pendiente)", _obs_m, m_pago, _pen_m, n_arc))
@@ -458,10 +485,10 @@ if modo_movil:
                         cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)", (_fecha_m, m_tipo, m_cuenta, m_partida, m_proveedor.strip(), m_factura.strip(), m_concepto.strip(), _obs_m, m_pago, _liq_m, n_arc))
                     registrar_auditoria(quien_opera, "NUEVO ASIENTO MÓVIL PARCIAL", f"{m_tipo} total {_total_m:.2f} € en {m_cuenta}: liquidado {_liq_m:.2f} €, pendiente {_pen_m:.2f} € ({m_partida} - {m_concepto.strip()[:40]})")
                 else:
-                    cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)", (_fecha_m, m_tipo, m_cuenta, m_partida, m_proveedor.strip(), m_factura.strip(), m_concepto.strip(), m_observaciones.strip(), m_pago, m_importe, n_arc))
+                    cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)", (_fecha_m, m_tipo, m_cuenta, m_partida, m_proveedor.strip(), m_factura.strip(), m_concepto.strip(), _obs_base_m.strip(), m_pago, m_importe, n_arc))
                     registrar_auditoria(quien_opera, "NUEVO ASIENTO MÓVIL", f"{m_tipo} de {float(m_importe):.2f} € en {m_cuenta} ({m_partida} - {m_concepto.strip()[:40]})")
                 conn.commit(); conn.sync()
-                for _k in ("m_prov", "m_fac", "m_con", "m_obs", "m_imp", "m_liquidado", "m_parcial", "m_foto"):
+                for _k in ("m_prov", "m_fac", "m_con", "m_obs", "m_imp", "m_liquidado", "m_parcial", "m_detalle", "m_cantidad", "m_precio", "m_foto"):
                     st.session_state.pop(_k, None)
                 st.cache_data.clear()
                 aviso_ok("✅ Apunte parcial registrado: lo liquidado mueve el saldo y el resto queda pendiente." if m_es_parcial else "✅ Apunte registrado correctamente."); st.rerun()
@@ -618,12 +645,25 @@ with p_reg:
             st.caption(f"✨ Completado con historial: **{coincidencia}**")
         concepto = st.text_input("Detalle específico:", placeholder="Ej: Compra de cirios para Altar de Cultos", key=f"reg_concepto_{_fv}")
         observaciones = st.text_area("Observaciones (opcional):", placeholder="Algo más específico que dejar claro...", key=f"reg_observaciones_{_fv}")
+        es_detalle = st.checkbox("🧮 Más detalle: cantidad × precio por unidad", value=False, key=f"reg_detalle_{_fv}")
+        cantidad_det = precio_det = 0.0
+        if es_detalle:
+            c_det1, c_det2 = st.columns(2)
+            with c_det1:
+                cantidad_det = st.number_input("Cantidad:", value=0.0, step=1.0, format="%.2f", key=f"reg_cantidad_{_fv}")
+            with c_det2:
+                precio_det = st.number_input("Precio por unidad (€):", value=0.0, step=0.5, format="%.2f", key=f"reg_precio_{_fv}")
+            st.caption(f"Total calculado: **{fmt_eur(total_cantidad(cantidad_det, precio_det))}** (ese será el importe del apunte)")
         es_parcial = st.checkbox("💶 Pago/cobro parcial (queda un resto pendiente)", value=False, key=f"reg_parcial_{_fv}")
         c_sub1, c_sub2 = st.columns(2)
         with c_sub1:
             num_factura = st.text_input("Nº Ticket / Factura:", placeholder="Ej: FAC-2026/089", key=f"reg_factura_{_fv}")
         with c_sub2:
-            importe = st.number_input("Importe TOTAL (€):" if es_parcial else "Importe (€):", value=0.0, step=5.0, format="%.2f", key=f"reg_importe_{_fv}")
+            if es_detalle:
+                importe = total_cantidad(cantidad_det, precio_det)
+                st.metric("Importe TOTAL calculado" if es_parcial else "Importe calculado", fmt_eur(importe))
+            else:
+                importe = st.number_input("Importe TOTAL (€):" if es_parcial else "Importe (€):", value=0.0, step=5.0, format="%.2f", key=f"reg_importe_{_fv}")
         if es_parcial:
             c_par1, c_par2 = st.columns(2)
             with c_par1:
@@ -649,7 +689,9 @@ with p_reg:
     else:
         if st.button("Asentar Asiento Contable", use_container_width=True, disabled=es_solo_lectura):
             _desglose = desglose_parcial(importe, importe_liquidado) if es_parcial else None
-            if not importe_valido(importe):
+            if es_detalle and not total_cantidad(cantidad_det, precio_det):
+                st.error("Revisa la cantidad y el precio por unidad: deben ser mayores que cero. No se ha guardado nada.")
+            elif not importe_valido(importe):
                 st.error("El importe debe ser mayor que cero. No se ha guardado nada.")
             elif es_parcial and not _desglose:
                 st.error("Revisa el parcial: lo pagado/cobrado debe estar entre 0 y el importe total. No se ha guardado nada.")
@@ -663,9 +705,10 @@ with p_reg:
                     guardar_archivo_nube(n_arc, up_file.getbuffer())
                 conn = conectar_bd(); cursor = conn.cursor()
                 _fecha_reg = ahora_madrid().strftime("%Y-%m-%d %H:%M")
+                _obs_base = (observaciones.strip() + " " if observaciones.strip() else "") + (nota_cantidad(cantidad_det, precio_det) + " " if es_detalle else "")
                 if es_parcial:
                     _total, _liquidado, _pendiente_resto = _desglose
-                    _obs_parcial = (observaciones.strip() + " " if observaciones.strip() else "") + nota_parcial(tipo, _total, _liquidado, _pendiente_resto)
+                    _obs_parcial = _obs_base + nota_parcial(tipo, _total, _liquidado, _pendiente_resto)
                     # Primero el resto pendiente (no altera saldos) y después lo liquidado,
                     # para que un fallo no deje el saldo movido sin su pendiente vinculado.
                     if _pendiente_resto > 0:
@@ -676,7 +719,7 @@ with p_reg:
                     registrar_auditoria(quien_opera, "NUEVO ASIENTO PARCIAL", f"{tipo} total {_total:.2f} € en {cuenta}: liquidado {_liquidado:.2f} €, pendiente {_pendiente_resto:.2f} € ({partida} - {concepto[:40]})")
                     _mensaje_ok = f"✅ Asiento parcial grabado: {fmt_eur(_liquidado)} liquidado y {fmt_eur(_pendiente_resto)} pendiente."
                 else:
-                    cursor.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)", (_fecha_reg, tipo, cuenta, partida, proveedor_nuevo.strip(), num_factura.strip(), concepto.strip(), observaciones.strip(), forma_pago, importe, n_arc, 1 if es_pendiente else 0))
+                    cursor.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)", (_fecha_reg, tipo, cuenta, partida, proveedor_nuevo.strip(), num_factura.strip(), concepto.strip(), _obs_base.strip(), forma_pago, importe, n_arc, 1 if es_pendiente else 0))
                     conn.commit(); conn.sync()
                     registrar_auditoria(quien_opera, "NUEVO ASIENTO", f"{tipo} de {float(importe):.2f} € en {cuenta} ({partida} - {concepto[:40]})")
                     _mensaje_ok = "✅ Asiento grabado correctamente."
@@ -1063,6 +1106,31 @@ with p_pre:
 
             with st.expander(f"{icono_t} Comparativa Presupuestado vs Ejecutado ({tipo_comp}s) — Total Ejecutado: {fmt_eur(tot_e)}", expanded=False):
                 st.dataframe(fmt_tabla_eur(df_tot), use_container_width=True, hide_index=True)
+                _part_ver = st.selectbox(f"🔎 Ver movimientos de una partida de {tipo_comp.lower()}s:", options=["— Elegir partida —"] + todas_partidas, key=f"ver_mov_{tipo_comp}")
+                if _part_ver != "— Elegir partida —":
+                    _cod_ver = str(_part_ver).split(" - ")[0].strip()
+                    if df_global.empty:
+                        _df_ver = df_global
+                    elif len(_cod_ver) == 2 and _cod_ver.isalpha():
+                        _df_ver = df_global.loc[(df_global['Tipo'] == tipo_comp) & (df_global['Partida'].str.startswith(_cod_ver))]
+                    else:
+                        _df_ver = df_global.loc[(df_global['Tipo'] == tipo_comp) & (df_global['Partida'] == _part_ver)]
+                    if _df_ver.empty:
+                        st.caption(f"Sin movimientos en {_part_ver} todavía.")
+                    else:
+                        _liq_ver = float(_df_ver.loc[_df_ver['Pendiente'].fillna(0).astype(int) == 0, 'Importe (€)'].sum())
+                        _pen_ver = float(_df_ver.loc[_df_ver['Pendiente'].fillna(0).astype(int) == 1, 'Importe (€)'].sum())
+                        _txt_liq = fmt_eur(_liq_ver) if mostrar_saldos else _oculto
+                        _txt_pen = fmt_eur(_pen_ver) if mostrar_saldos else _oculto
+                        st.markdown(f"**Movimientos de {_part_ver}:** {len(_df_ver)} apunte(s) · liquidado {_txt_liq}" + (f" · ⏳ pendiente {_txt_pen}" if _pen_ver else ""))
+                        _cols_ver = [c for c in ["Fecha", "Cuenta", "Proveedor", "Nº Factura", "Concepto", "Observaciones", "Forma Pago", "Importe (€)"] if c in _df_ver.columns]
+                        _tabla_ver = _df_ver[_cols_ver].copy()
+                        _tabla_ver["Estado"] = ["⏳ Pendiente" if int(x or 0) == 1 else "✅ Liquidado" for x in _df_ver['Pendiente'].fillna(0)]
+                        if mostrar_saldos:
+                            st.dataframe(fmt_tabla_eur(_tabla_ver), use_container_width=True, hide_index=True)
+                        else:
+                            _tabla_ver["Importe (€)"] = _oculto
+                            st.dataframe(_tabla_ver, use_container_width=True, hide_index=True)
                 c_pdf, c_ex, c_gr = st.columns((1, 1, 1.5))
                 with c_pdf:
                     st.download_button(f"📄 PDF {tipo_comp}s", data=generar_pdf_presupuesto(df_tot, tipo_comp), file_name=f"Presupuestos_{tipo_comp}s.pdf", mime="application/pdf", key=f"btn_pdf_{tipo_comp}", use_container_width=True)
