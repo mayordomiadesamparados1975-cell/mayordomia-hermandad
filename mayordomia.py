@@ -34,6 +34,13 @@ def fmt_tabla_eur(df):
 def generar_excel(df, agrupar=False):
     """Excel con Gasto € e Ingreso € separados, autosumas y formato 1.234,56 €."""
     datos = df.copy() if df is not None else pd.DataFrame()
+    if not datos.empty and ("_pagos_guardados" in datos.columns or "Observaciones" in datos.columns):
+        # Lista legible de pagos de cada fraccionado (1er, 2º, 3º... con fecha).
+        datos["Pagos fraccionados"] = [
+            texto_pagos(str(f.get("Tipo", "") or ""), pagos_de_fila(f, *liquidado_y_falta_fila(f)))
+            for _, f in datos.iterrows()
+        ]
+    datos = datos.drop(columns=[c for c in datos.columns if str(c).startswith("_")], errors="ignore")
     if agrupar and "Partida" in datos.columns:
         datos = datos.sort_values(by=["Partida", "Fecha"] if "Fecha" in datos.columns else ["Partida"])
     if {"Tipo", "Importe (€)"}.issubset(datos.columns):
@@ -137,21 +144,116 @@ def _fecha_iso(fecha):
             pass
     return ""
 
-def nota_parcial(tipo, total, liquidado, pendiente, fecha_primer=""):
-    # Un solo asiento fraccionado: consta el primer pago y su fecha, y lo
-    # que falta. Al pagar el resto, este mismo asiento se modifica con la
-    # fecha del segundo pago y queda liquidado (ver nota_parcial_liquidado).
+def _eur_desde_texto(txt):
+    try:
+        return round(float(str(txt).replace(".", "").replace(",", ".")), 2)
+    except Exception:
+        return 0.0
+
+def _ordinal_pago(n):
+    return "1er" if int(n) == 1 else f"{int(n)}º"
+
+def normalizar_pagos(pagos):
+    """Lista limpia [{'importe': float, 'fecha': 'AAAA-MM-DD'}], solo importes > 0."""
+    salida = []
+    for pago in pagos or []:
+        try:
+            if isinstance(pago, dict):
+                importe_p = round(float(pago.get("importe", 0) or 0), 2)
+                fecha_p = _fecha_iso(pago.get("fecha", ""))
+            else:
+                importe_p = round(float(pago[0]), 2)
+                fecha_p = _fecha_iso(pago[1] if len(pago) > 1 else "")
+        except Exception:
+            continue
+        if importe_p > 0:
+            salida.append({"importe": importe_p, "fecha": fecha_p})
+    return salida
+
+def suma_pagos(pagos):
+    return round(sum(p["importe"] for p in normalizar_pagos(pagos)), 2)
+
+def texto_pagos(tipo, pagos):
+    """«1er pago 400,00 € el 16/12/2026, 2º pago 300,00 € el 20/12/2026»."""
+    sust = "cobro" if tipo == "Ingreso" else "pago"
+    partes = []
+    for i, pago in enumerate(normalizar_pagos(pagos), 1):
+        parte = f"{_ordinal_pago(i)} {sust} {fmt_eur(pago['importe'])}"
+        if pago["fecha"]:
+            parte += f" el {_fecha_es(pago['fecha'])}"
+        partes.append(parte)
+    return ", ".join(partes)
+
+def serializar_pagos(pagos):
+    return json.dumps(normalizar_pagos(pagos), ensure_ascii=False)
+
+def pagos_desde_json(texto):
+    try:
+        datos = json.loads(str(texto or ""))
+    except Exception:
+        return []
+    return normalizar_pagos(datos) if isinstance(datos, list) else []
+
+def ajustar_pagos(pagos, liquidado_objetivo, fecha_ajuste="", fecha_primera=""):
+    """Deja la lista sumando lo liquidado, tocando solo el último pago.
+
+    Sirve al corregir un asiento en el panel de edición: si se cambia lo
+    pagado/cobrado, la diferencia se suma o resta del último pago en vez de
+    perder el historial. Si lo liquidado pasa a 0, la lista queda vacía.
+    """
+    pagos = normalizar_pagos(pagos)
+    objetivo = round(float(liquidado_objetivo or 0), 2)
+    if objetivo <= 0:
+        return []
+    if not pagos:
+        return [{"importe": objetivo, "fecha": _fecha_iso(fecha_primera) or _fecha_iso(fecha_ajuste)}]
+    diferencia = round(objetivo - suma_pagos(pagos), 2)
+    if abs(diferencia) <= 0.01:
+        return pagos
+    if diferencia > 0:
+        # Lo que falta hasta lo liquidado es un pago más, con su fecha.
+        pagos.append({"importe": diferencia, "fecha": _fecha_iso(fecha_ajuste) or ahora_madrid().strftime("%Y-%m-%d")})
+        return pagos
+    # Sobra: se recorta desde el último pago hacia atrás.
+    sobra = -diferencia
+    while pagos and sobra > 0.01:
+        ultimo = pagos[-1]
+        if ultimo["importe"] > sobra + 0.01:
+            ultimo["importe"] = round(ultimo["importe"] - sobra, 2)
+            sobra = 0.0
+        else:
+            sobra = round(sobra - ultimo["importe"], 2)
+            pagos.pop()
+    return pagos
+
+def nota_parcial(tipo, total, liquidado, pendiente, fecha_primer="", pagos=None):
+    # Un solo asiento fraccionado con su lista de pagos (1, 2, 3 o más) y lo
+    # que falta. Cada pago nuevo se añade a este mismo asiento; al completar
+    # el total queda liquidado con toda la lista (ver nota_parcial_liquidado).
     if tipo == "Ingreso":
         sust, verbo, falta = "cobro", "cobrado", "cobrar"
     else:
         sust, verbo, falta = "pago", "pagado", "pagar"
+    pagos = normalizar_pagos(pagos)
+    if pagos:
+        return f"Pago/cobro fraccionado: total {fmt_eur(total)}; pagos: {texto_pagos(tipo, pagos)}; pendiente de {falta} {fmt_eur(pendiente)}. Estado: pendiente."
     if float(liquidado or 0) > 0:
         primero = f"primer {sust} {fmt_eur(liquidado)}" + (f" el {_fecha_es(fecha_primer)}" if _fecha_iso(fecha_primer) else "")
     else:
         primero = f"sin primer {sust} todavía ({verbo} {fmt_eur(0)})"
     return f"Pago/cobro fraccionado: total {fmt_eur(total)}; {primero}; pendiente de {falta} {fmt_eur(pendiente)}. Estado: pendiente."
 
-# Formato nuevo con fechas y el antiguo sin fechas (asientos ya creados).
+# Formato nuevo con lista de pagos, el de dos pagos con fechas y el antiguo.
+_PATRON_NOTA_FRACCIONADO = _re_palacio.compile(
+    r"Pago/cobro fraccionado: total ([0-9.]+,[0-9]{2}) €; pagos: (.+?); "
+    r"pendiente de (?:pagar|cobrar) ([0-9.]+,[0-9]{2}) €\. Estado: pendiente\."
+)
+_PATRON_NOTA_FRACCIONADO_LIQ = _re_palacio.compile(
+    r"Pago/cobro fraccionado liquidado: total ([0-9.]+,[0-9]{2}) €; pagos: (.+?)\. Estado: liquidado\."
+)
+_PATRON_UN_PAGO = _re_palacio.compile(
+    r"\d+(?:er|º) (?:pago|cobro) ([0-9.]+,[0-9]{2}) €(?: el ([0-9]{2}/[0-9]{2}/[0-9]{4}))?"
+)
 _PATRON_NOTA_PARCIAL = _re_palacio.compile(
     r"Pago/cobro (?:parcial|fraccionado): total ([0-9.]+,[0-9]{2}) €; "
     r"(?:primer (?:pago|cobro) ([0-9.]+,[0-9]{2}) €(?: el ([0-9]{2}/[0-9]{2}/[0-9]{4}))?|sin primer (?:pago|cobro) todavía \((?:pagado|cobrado) ([0-9.]+,[0-9]{2}) €\)|(?:pagado|cobrado) ([0-9.]+,[0-9]{2}) €); "
@@ -163,35 +265,71 @@ _PATRON_NOTA_PARCIAL_LIQ = _re_palacio.compile(
     r"\.(?: Estado: liquidado\.)?"
 )
 
+def _pagos_desde_texto(segmento):
+    return normalizar_pagos([
+        {"importe": _eur_desde_texto(m.group(1)), "fecha": _fecha_iso(m.group(2) or "")}
+        for m in _PATRON_UN_PAGO.finditer(str(segmento or ""))
+    ])
+
+def _resumen_pagos(pagos):
+    pagos = normalizar_pagos(pagos)
+    return {
+        "pagos": pagos,
+        "primer_importe": pagos[0]["importe"] if pagos else 0.0,
+        "segundo_importe": pagos[1]["importe"] if len(pagos) > 1 else 0.0,
+        "fecha_primer": pagos[0]["fecha"] if pagos else "",
+        "fecha_segundo": pagos[1]["fecha"] if len(pagos) > 1 else "",
+        "fecha_ultimo": pagos[-1]["fecha"] if pagos else "",
+    }
+
 def parse_nota_parcial(observaciones):
     """Desglose de un fraccionado guardado en observaciones, o None.
 
-    Lee el formato nuevo (con fechas de primer y segundo pago) y el antiguo.
+    Lee la lista de pagos (2, 3 o más), el formato de dos pagos con fechas y
+    el antiguo sin fechas. Siempre devuelve también la lista «pagos».
     """
     obs = str(observaciones or "")
+    m = _PATRON_NOTA_FRACCIONADO.search(obs)
+    if m:
+        pagos = _pagos_desde_texto(m.group(2))
+        return {"total": _eur_desde_texto(m.group(1)), "liquidado": suma_pagos(pagos),
+                "pendiente": _eur_desde_texto(m.group(3)), "estado": "pendiente", **_resumen_pagos(pagos)}
+    m = _PATRON_NOTA_FRACCIONADO_LIQ.search(obs)
+    if m:
+        total = _eur_desde_texto(m.group(1))
+        pagos = _pagos_desde_texto(m.group(2))
+        return {"total": total, "liquidado": total, "pendiente": 0.0,
+                "estado": "liquidado", **_resumen_pagos(pagos)}
     m = _PATRON_NOTA_PARCIAL.search(obs)
     if m:
         liquidado_txt = m.group(2) or m.group(4) or m.group(5)
-        return {"total": _eur_desde_texto(m.group(1)), "liquidado": _eur_desde_texto(liquidado_txt),
-                "pendiente": _eur_desde_texto(m.group(6)), "fecha_primer": _fecha_iso(m.group(3) or ""),
-                "fecha_segundo": "", "estado": "pendiente"}
+        liquidado = _eur_desde_texto(liquidado_txt)
+        pagos = [{"importe": liquidado, "fecha": _fecha_iso(m.group(3) or "")}] if liquidado > 0 else []
+        return {"total": _eur_desde_texto(m.group(1)), "liquidado": liquidado,
+                "pendiente": _eur_desde_texto(m.group(6)), "estado": "pendiente", **_resumen_pagos(pagos)}
     m = _PATRON_NOTA_PARCIAL_LIQ.search(obs)
     if m:
         total = _eur_desde_texto(m.group(1))
-        primero = _eur_desde_texto(m.group(2)) if m.group(2) else total
+        if m.group(2):
+            pagos = [{"importe": _eur_desde_texto(m.group(2)), "fecha": _fecha_iso(m.group(3) or "")},
+                     {"importe": _eur_desde_texto(m.group(4)), "fecha": _fecha_iso(m.group(5) or "")}]
+        elif m.group(8):
+            pagos = [{"importe": total, "fecha": _fecha_iso(m.group(9) or "")}]
+        else:
+            primero = _eur_desde_texto(m.group(6))
+            pagos = [{"importe": primero, "fecha": ""},
+                     {"importe": _eur_desde_texto(m.group(7)), "fecha": ""}]
+        pagos = normalizar_pagos(pagos)
         return {"total": total, "liquidado": total, "pendiente": 0.0,
-                "primer_importe": primero,
-                "segundo_importe": _eur_desde_texto(m.group(4)) if m.group(4) else round(total - primero, 2),
-                "fecha_primer": _fecha_iso(m.group(3) or m.group(9) or ""),
-                "fecha_segundo": _fecha_iso(m.group(5) or ""), "estado": "liquidado"}
+                "estado": "liquidado", **_resumen_pagos(pagos)}
     return None
 
-def nota_parcial_liquidado(tipo, total, antes_liquidado=None, antes_pendiente=None, fecha_primer="", fecha_segundo=""):
-    # El mismo asiento, ya liquidado: primer pago, segundo pago y fechas.
-    if tipo == "Ingreso":
-        sust = "cobro"
-    else:
-        sust = "pago"
+def nota_parcial_liquidado(tipo, total, antes_liquidado=None, antes_pendiente=None, fecha_primer="", fecha_segundo="", pagos=None):
+    # El mismo asiento, ya liquidado, con la lista completa de pagos y fechas.
+    pagos = normalizar_pagos(pagos)
+    if pagos:
+        return f"Pago/cobro fraccionado liquidado: total {fmt_eur(total)}; pagos: {texto_pagos(tipo, pagos)}. Estado: liquidado."
+    sust = "cobro" if tipo == "Ingreso" else "pago"
     primero = float(antes_liquidado or 0)
     segundo = float(antes_pendiente) if antes_pendiente is not None else round(float(total) - primero, 2)
     if primero > 0 and segundo > 0:
@@ -204,11 +342,30 @@ def nota_parcial_liquidado(tipo, total, antes_liquidado=None, antes_pendiente=No
 
 def reemplazar_nota_parcial(observaciones, nota_nueva):
     obs = str(observaciones or "").strip()
-    if _PATRON_NOTA_PARCIAL.search(obs):
-        return _PATRON_NOTA_PARCIAL.sub(nota_nueva, obs, count=1).strip()
-    if _PATRON_NOTA_PARCIAL_LIQ.search(obs):
-        return _PATRON_NOTA_PARCIAL_LIQ.sub(nota_nueva, obs, count=1).strip()
+    for patron in (_PATRON_NOTA_FRACCIONADO, _PATRON_NOTA_FRACCIONADO_LIQ, _PATRON_NOTA_PARCIAL, _PATRON_NOTA_PARCIAL_LIQ):
+        if patron.search(obs):
+            return patron.sub(lambda _m: nota_nueva, obs, count=1).strip()
     return (obs + " " + nota_nueva).strip() if obs else nota_nueva
+
+def pagos_de_fila(row, liquidado=None, falta=None):
+    """Lista de pagos de un asiento, de la columna guardada o de la nota.
+
+    Los fraccionados de dos pagos ya existentes no tienen columna: su lista
+    se reconstruye de las observaciones y de las fechas guardadas.
+    """
+    if liquidado is None or falta is None:
+        liquidado, falta = liquidado_y_falta_fila(row)
+    liquidado = round(float(liquidado or 0), 2)
+    if liquidado <= 0:
+        return []
+    pagos = pagos_desde_json(row.get("_pagos_guardados", "")) if hasattr(row, "get") else []
+    if pagos and abs(suma_pagos(pagos) - liquidado) <= 0.01:
+        return pagos
+    nota = parse_nota_parcial(row.get("Observaciones", "")) if hasattr(row, "get") else None
+    if nota and nota.get("pagos") and abs(suma_pagos(nota["pagos"]) - liquidado) <= 0.01:
+        return nota["pagos"]
+    fecha_unica = _fecha_iso(row.get("Fecha 1er pago", "")) or ((nota or {}).get("fecha_primer", "") if nota else "") or _fecha_iso(row.get("Fecha", ""))
+    return [{"importe": liquidado, "fecha": fecha_unica}]
 
 def liquidado_y_falta_fila(row):
     """(liquidado, falta) de un asiento.
@@ -305,41 +462,69 @@ def unir_resto_con_original(fila_resto, df):
     # Si el resto ya estaba pagado, su fecha es la del segundo pago; si se
     # está pagando ahora al marcarlo, el segundo pago es hoy.
     _f_segundo = ahora_madrid().strftime("%Y-%m-%d") if _falta_resto > 0 else (_fecha_iso(fila_resto.get("Fecha", "")) or ahora_madrid().strftime("%Y-%m-%d"))
-    obs_nueva = reemplazar_nota_parcial(original.get("Observaciones", ""), nota_parcial_liquidado(tipo, nota["total"], nota["liquidado"], nota["pendiente"], _f_primer, _f_segundo))
-    ejecutar_turso_http("UPDATE contabilidad SET importe = ?, importe_liquidado = ?, pendiente = 0, observaciones = ?, fecha_primer_pago = ?, fecha_segundo_pago = ? WHERE id = ?", (nota["total"], nota["total"], obs_nueva, _f_primer, _f_segundo, int(original.get("id"))))
+    _pagos_unidos = normalizar_pagos([{"importe": nota["liquidado"], "fecha": _f_primer}, {"importe": nota["pendiente"], "fecha": _f_segundo}])
+    obs_nueva = reemplazar_nota_parcial(original.get("Observaciones", ""), nota_parcial_liquidado(tipo, nota["total"], nota["liquidado"], nota["pendiente"], _f_primer, _f_segundo, pagos=_pagos_unidos))
+    ejecutar_turso_http("UPDATE contabilidad SET importe = ?, importe_liquidado = ?, pendiente = 0, observaciones = ?, fecha_primer_pago = ?, fecha_segundo_pago = ?, pagos_fraccionados = ? WHERE id = ?", (nota["total"], nota["total"], obs_nueva, _f_primer, _f_segundo, serializar_pagos(_pagos_unidos), int(original.get("id"))))
     ejecutar_turso_http("UPDATE contabilidad SET eliminado = 1 WHERE id = ?", (int(fila_resto.get("id")),))
     registrar_auditoria(quien_opera, "PARCIAL A UN SOLO ASIENTO", f"Asiento #{int(original.get('id'))} queda único por {nota['total']:.2f} € liquidado; resto #{int(fila_resto.get('id'))} a la papelera")
     return True
 
-def liquidar_asiento_pendiente(row, df):
-    """Marca pagado/cobrado lo que falta, sin crear otro asiento."""
+def anadir_pago_fraccionado(row, df, importe_pago, fecha_pago=""):
+    """Añade un pago/cobro más al mismo asiento fraccionado.
+
+    Solo ese importe mueve el saldo (sube lo liquidado) y lo que falta baja
+    en la cabecera. Si con este pago se completa el total, el asiento queda
+    liquidado con la lista completa. Devuelve (liquidado, falta) nuevos.
+    Lanza ValueError si el importe no vale; no se toca ningún dato.
+    """
+    concepto = str(row.get("Concepto", "") or "").strip()
+    if concepto.endswith("(resto pendiente)"):
+        raise ValueError("Este es el resto de un parcial antiguo: usa «Pagar/cobrar todo lo que falta» para unirlo en un solo asiento.")
+    liq, falta = liquidado_y_falta_fila(row)
+    try:
+        total = round(float(row.get("Importe (€)", 0) or 0), 2)
+        pago = round(float(importe_pago), 2)
+    except Exception:
+        raise ValueError("Escribe un importe válido para este pago/cobro. No se ha guardado nada.")
+    if falta <= 0:
+        raise ValueError("Este asiento ya está liquidado; no falta nada por pagar/cobrar.")
+    if pago <= 0:
+        raise ValueError("El importe de este pago/cobro debe ser mayor que cero. No se ha guardado nada.")
+    if pago > falta + 0.01:
+        raise ValueError(f"Ese importe supera lo que falta ({fmt_eur(falta)}). No se ha guardado nada.")
+    pago = min(pago, falta)
+    fecha_pago = _fecha_iso(fecha_pago) or ahora_madrid().strftime("%Y-%m-%d")
+    tipo = str(row.get("Tipo", "") or "").strip()
+    obs = str(row.get("Observaciones", "") or "")
+    nota = parse_nota_parcial(obs)
+    pagos = pagos_de_fila(row, liq, falta)
+    pagos.append({"importe": pago, "fecha": fecha_pago})
+    nuevo_liq = round(liq + pago, 2)
+    nueva_falta = round(total - nuevo_liq, 2)
+    _f_primer = pagos[0]["fecha"] if pagos else ""
+    _f_segundo = pagos[1]["fecha"] if len(pagos) > 1 else ""
+    if nueva_falta > 0:
+        obs_nueva = reemplazar_nota_parcial(obs, nota_parcial(tipo, total, nuevo_liq, nueva_falta, _f_primer, pagos=pagos))
+    elif nota or liq > 0 or len(pagos) > 1:
+        obs_nueva = reemplazar_nota_parcial(obs, nota_parcial_liquidado(tipo, total, liq, pago, _f_primer, fecha_pago, pagos=pagos))
+    else:
+        # Operación pendiente entera, sin fraccionar: se liquida sin nota.
+        obs_nueva = obs.strip()
+        pagos = []
+        _f_primer, _f_segundo = "", fecha_pago
+    ejecutar_turso_http("UPDATE contabilidad SET pendiente = ?, importe_liquidado = ?, observaciones = ?, fecha_primer_pago = ?, fecha_segundo_pago = ?, pagos_fraccionados = ? WHERE id = ?", (1 if nueva_falta > 0 else 0, nuevo_liq, obs_nueva.strip(), _f_primer, _f_segundo, serializar_pagos(pagos), int(row.get("id"))))
+    sust = "cobro" if tipo == "Ingreso" else "pago"
+    registrar_auditoria(quien_opera, "PAGO FRACCIONADO", f"Asiento #{int(row.get('id'))}: {_ordinal_pago(len(pagos)) if pagos else ''} {sust} de {pago:.2f} € el {_fecha_es(fecha_pago)}; liquidado {nuevo_liq:.2f} € de {total:.2f} €, falta {nueva_falta:.2f} €, en el mismo asiento")
+    return nuevo_liq, nueva_falta
+
+def liquidar_asiento_pendiente(row, df, importe_pago=None, fecha_pago=""):
+    """Paga/cobra todo lo que falta (o un importe dado), sin crear otro asiento."""
     concepto = str(row.get("Concepto", "") or "").strip()
     liq, falta = liquidado_y_falta_fila(row)
     # Resto antiguo con su original: se unen en un solo asiento liquidado.
     if concepto.endswith("(resto pendiente)") and unir_resto_con_original(row, df):
-        return
-    try:
-        total = round(float(row.get("Importe (€)", 0) or 0), 2)
-    except Exception:
-        total = 0.0
-    tipo = str(row.get("Tipo", "") or "").strip()
-    obs = str(row.get("Observaciones", "") or "")
-    nota = parse_nota_parcial(obs)
-    _f_primer = _fecha_iso(row.get("Fecha 1er pago", "")) or (nota.get("fecha_primer", "") if nota else "") or (_fecha_iso(row.get("Fecha", "")) if liq > 0 else "")
-    _f_segundo = ahora_madrid().strftime("%Y-%m-%d")
-    if nota and abs(nota["total"] - total) <= 0.01:
-        obs = reemplazar_nota_parcial(obs, nota_parcial_liquidado(tipo, total, liq, falta, _f_primer, _f_segundo))
-    elif liq > 0 and falta > 0:
-        # Pendiente antiguo sin nota: se deja constancia de los dos pagos.
-        obs = reemplazar_nota_parcial(obs, nota_parcial_liquidado(tipo, total, liq, falta, _f_primer, _f_segundo))
-    ejecutar_turso_http("UPDATE contabilidad SET pendiente = 0, importe_liquidado = ?, observaciones = ?, fecha_primer_pago = ?, fecha_segundo_pago = ? WHERE id = ?", (total, obs.strip(), _f_primer, _f_segundo, int(row.get("id"))))
-    registrar_auditoria(quien_opera, "MARCAR PAGADO/COBRADO", f"Asiento #{int(row.get('id'))} liquidado del todo en el mismo asiento ({total:.2f} €; primer pago {liq:.2f} € el {_fecha_es(_f_primer) or '—'}, segundo pago {falta:.2f} € el {_fecha_es(_f_segundo)})")
-
-def _eur_desde_texto(txt):
-    try:
-        return round(float(str(txt).replace(".", "").replace(",", ".")), 2)
-    except Exception:
-        return 0.0
+        return liq, 0.0
+    return anadir_pago_fraccionado(row, df, falta if importe_pago is None else importe_pago, fecha_pago)
 
 def restos_parciales_sin_apunte(df):
     """Restos de un parcial que constan en observaciones pero sin su apunte pendiente.
@@ -358,7 +543,6 @@ def restos_parciales_sin_apunte(df):
     for _, r in df.iterrows():
         if str(r.get("Concepto", "")).strip().endswith("(resto pendiente)"):
             disponibles.append(r)
-    patron = _PATRON_NOTA_PARCIAL
     for _, r in df.iterrows():
         concepto = str(r.get("Concepto", "")).strip()
         if concepto.endswith("(resto pendiente)"):
@@ -368,12 +552,12 @@ def restos_parciales_sin_apunte(df):
                 continue
         except Exception:
             pass
-        m = patron.search(str(r.get("Observaciones", "") or ""))
-        if not m:
+        nota_resto = parse_nota_parcial(r.get("Observaciones", ""))
+        if not nota_resto or nota_resto.get("estado") != "pendiente":
             continue
-        total = _eur_desde_texto(m.group(1))
-        liquidado = _eur_desde_texto(m.group(2) or m.group(4) or m.group(5))
-        falta = _eur_desde_texto(m.group(6))
+        total = nota_resto["total"]
+        liquidado = nota_resto["liquidado"]
+        falta = nota_resto["pendiente"]
         if falta <= 0:
             continue
         # Solo es el apunte liquidado si su importe es lo pagado/cobrado (o 0 si no se pagó nada y no se creó).
@@ -416,7 +600,8 @@ def restos_parciales_sin_apunte(df):
             "total": total,
             "liquidado": liquidado,
             "falta": falta,
-            "fecha_primer": _fecha_iso(m.group(3) or "") or _fecha_iso(r.get("Fecha", "")),
+            "fecha_primer": nota_resto.get("fecha_primer", "") or _fecha_iso(r.get("Fecha", "")),
+            "pagos": nota_resto.get("pagos", []),
         })
     return restos
 
@@ -435,8 +620,9 @@ def dibujar_restos_sin_apunte(restos, prefijo):
             if st.button(f"💶 Dejar el asiento #{resto['id_origen']} en uno solo (total {fmt_eur(resto['total'])}, falta {fmt_eur(resto['falta'])})", key=f"{prefijo}_crear_resto_{resto['id_origen']}", use_container_width=True, disabled=es_solo_lectura):
                 # Mismo asiento: importe pasa a total y lo liquidado queda aparte.
                 # El saldo no cambia, porque solo cuenta lo liquidado.
-                _obs_resto = reemplazar_nota_parcial(resto.get("observaciones", ""), nota_parcial(resto["tipo"], resto["total"], resto["liquidado"], resto["falta"], resto.get("fecha_primer", "")))
-                ejecutar_turso_http("UPDATE contabilidad SET importe = ?, importe_liquidado = ?, pendiente = 1, observaciones = ?, fecha_primer_pago = ? WHERE id = ?", (resto["total"], resto["liquidado"], _obs_resto, resto.get("fecha_primer", ""), int(resto["id_origen"])))
+                _pagos_resto = resto.get("pagos") or ([{"importe": resto["liquidado"], "fecha": resto.get("fecha_primer", "")}] if resto["liquidado"] > 0 else [])
+                _obs_resto = reemplazar_nota_parcial(resto.get("observaciones", ""), nota_parcial(resto["tipo"], resto["total"], resto["liquidado"], resto["falta"], resto.get("fecha_primer", ""), pagos=_pagos_resto))
+                ejecutar_turso_http("UPDATE contabilidad SET importe = ?, importe_liquidado = ?, pendiente = 1, observaciones = ?, fecha_primer_pago = ?, pagos_fraccionados = ? WHERE id = ?", (resto["total"], resto["liquidado"], _obs_resto, resto.get("fecha_primer", ""), serializar_pagos(_pagos_resto), int(resto["id_origen"])))
                 registrar_auditoria(quien_opera, "PARCIAL A UN SOLO ASIENTO", f"Asiento #{resto['id_origen']}: total {resto['total']:.2f} €, liquidado {resto['liquidado']:.2f} €, pendiente {resto['falta']:.2f} € ({resto['partida']} - {resto['concepto'][:40]})")
                 st.cache_data.clear()
                 aviso_ok(f"✅ Asiento #{resto['id_origen']} dejado en uno solo: total {fmt_eur(resto['total'])}, falta {fmt_eur(resto['falta'])}.")
@@ -577,12 +763,19 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
             else:
                 txt_p = ""
             _sust_fila = 'cobro' if r_tipo == 'Ingreso' else 'pago'
+            _pagos_fila = pagos_de_fila(row, r_liq, r_falta) if (_nota_fila or r_falta > 0) else []
             _partes_fechas = []
-            if _nota_fila or _f1 or _f2:
+            if _pagos_fila:
+                _partes_fechas.append(texto_pagos(r_tipo, _pagos_fila))
+                if r_falta > 0:
+                    _partes_fechas.append(f"falta {fmt_eur(r_falta)}")
+                elif _nota_fila:
+                    _partes_fechas.append("✅ Liquidado")
+            elif _nota_fila or _f1 or _f2:
                 if _f1:
                     _partes_fechas.append(f"1er {_sust_fila}: {_fecha_es(_f1)}")
                 if r_falta > 0:
-                    _partes_fechas.append(f"2º {_sust_fila}: pendiente")
+                    _partes_fechas.append(f"siguiente {_sust_fila}: pendiente")
                 elif _f2:
                     _partes_fechas.append(f"2º {_sust_fila}: {_fecha_es(_f2)}")
                 if _nota_fila and r_falta <= 0:
@@ -603,11 +796,30 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
                 cd.download_button(label="⬇️ Descargar PDF Listo", data=st.session_state[f"pdf_listo_{r_id}"], file_name=f"Justificante_{r_id}.pdf", mime="application/pdf", key=f"{prefijo}_dl_pdf_{r_id}", use_container_width=True)
             
             if r_falta > 0:
-                if cd.button("🟢 Marcar como Pagado/Cobrado", key=f"{prefijo}_liq_{r_id}", use_container_width=True, disabled=es_solo_lectura):
-                    liquidar_asiento_pendiente(row, globals().get("df_global"))
-                    st.cache_data.clear()
-                    aviso_ok(f"✅ Asiento #{r_id} liquidado del todo, sin crear otro asiento.")
-                    st.rerun()
+                _es_resto_antiguo = str(r_con or "").strip().endswith("(resto pendiente)")
+                if not _es_resto_antiguo:
+                    _sust_btn = 'cobro' if r_tipo == 'Ingreso' else 'pago'
+                    _n_siguiente = len(_pagos_fila) + 1
+                    _imp_siguiente = cd.number_input(f"Importe del {_ordinal_pago(_n_siguiente)} {_sust_btn} (€):", value=float(r_falta), step=1.0, format="%.2f", key=f"{prefijo}_pago_imp_{r_id}")
+                    _fec_siguiente = cd.date_input(f"Fecha del {_ordinal_pago(_n_siguiente)} {_sust_btn}:", value=ahora_madrid().date(), key=f"{prefijo}_pago_fec_{r_id}", format="DD/MM/YYYY")
+                    if cd.button(f"➕ Añadir {_sust_btn} a este asiento", key=f"{prefijo}_anadir_pago_{r_id}", use_container_width=True, disabled=es_solo_lectura):
+                        try:
+                            _liq_nuevo, _falta_nueva = anadir_pago_fraccionado(row, globals().get("df_global"), _imp_siguiente, _fec_siguiente.isoformat())
+                        except ValueError as _e_pago:
+                            st.error(str(_e_pago))
+                        else:
+                            st.cache_data.clear()
+                            aviso_ok(f"✅ {_ordinal_pago(_n_siguiente)} {_sust_btn} añadido al asiento #{r_id}: liquidado {fmt_eur(_liq_nuevo)}" + (f", falta {fmt_eur(_falta_nueva)}." if _falta_nueva > 0 else ", ya está liquidado del todo, sin crear otro asiento."))
+                            st.rerun()
+                if cd.button("🟢 Pagar/cobrar todo lo que falta", key=f"{prefijo}_liq_{r_id}", use_container_width=True, disabled=es_solo_lectura):
+                    try:
+                        liquidar_asiento_pendiente(row, globals().get("df_global"))
+                    except ValueError as _e_liq:
+                        st.error(str(_e_liq))
+                    else:
+                        st.cache_data.clear()
+                        aviso_ok(f"✅ Asiento #{r_id} liquidado del todo, sin crear otro asiento.")
+                        st.rerun()
             elif str(r_con or "").strip().endswith("(resto pendiente)") and buscar_asiento_original_parcial(globals().get("df_global"), row) is not None:
                 # Parcial antiguo ya pagado en dos asientos (ej. el #39): unirlos.
                 if cd.button("🧩 Unir con el asiento original en uno solo", key=f"{prefijo}_unir_{r_id}", use_container_width=True, disabled=es_solo_lectura):
@@ -695,12 +907,12 @@ def dibujar_tabla_traspasos(df_t):
         else:
             st.caption("No existe ningún traspaso con ese número.")
 conn = conectar_bd()
-for _col_nueva in ("observaciones TEXT DEFAULT ''", "importe_liquidado REAL", "fecha_primer_pago TEXT DEFAULT ''", "fecha_segundo_pago TEXT DEFAULT ''"):
+for _col_nueva in ("observaciones TEXT DEFAULT ''", "importe_liquidado REAL", "fecha_primer_pago TEXT DEFAULT ''", "fecha_segundo_pago TEXT DEFAULT ''", "pagos_fraccionados TEXT DEFAULT ''"):
     try:
         ejecutar_turso_http(f"ALTER TABLE contabilidad ADD COLUMN {_col_nueva}")
     except Exception:
         pass  # Ya existe: no se toca ningún dato.
-df_global = leer_tabla_turso("SELECT id, fecha as 'Fecha', tipo as 'Tipo', origen_destino as 'Cuenta', partida as 'Partida', COALESCE(proveedor, '') as 'Proveedor', COALESCE(num_factura, '') as 'Nº Factura', concepto as 'Concepto', COALESCE(observaciones, '') as 'Observaciones', forma_pago as 'Forma Pago', importe as 'Importe (€)', comprobante as 'Comprobante', CAST(COALESCE(pendiente, 0) AS INTEGER) as 'Pendiente', COALESCE(importe_liquidado, -1) as '_liquidado_guardado', COALESCE(fecha_primer_pago, '') as 'Fecha 1er pago', COALESCE(fecha_segundo_pago, '') as 'Fecha 2º pago' FROM contabilidad WHERE CAST(COALESCE(eliminado, 0) AS INTEGER) = 0 ORDER BY id DESC")
+df_global = leer_tabla_turso("SELECT id, fecha as 'Fecha', tipo as 'Tipo', origen_destino as 'Cuenta', partida as 'Partida', COALESCE(proveedor, '') as 'Proveedor', COALESCE(num_factura, '') as 'Nº Factura', concepto as 'Concepto', COALESCE(observaciones, '') as 'Observaciones', forma_pago as 'Forma Pago', importe as 'Importe (€)', comprobante as 'Comprobante', CAST(COALESCE(pendiente, 0) AS INTEGER) as 'Pendiente', COALESCE(importe_liquidado, -1) as '_liquidado_guardado', COALESCE(fecha_primer_pago, '') as 'Fecha 1er pago', COALESCE(fecha_segundo_pago, '') as 'Fecha 2º pago', COALESCE(pagos_fraccionados, '') as '_pagos_guardados' FROM contabilidad WHERE CAST(COALESCE(eliminado, 0) AS INTEGER) = 0 ORDER BY id DESC")
 ALIAS_PARTIDAS_ANTIGUAS = {
     "LH1 - Mantenimiento y Suministros": "QH9 - Otros suministros y conservación",
     "AH1 - Cultos y Función Principal": "TH2 - Actividades de evangelización: catequesis y cultos",
@@ -811,8 +1023,8 @@ if modo_movil:
     cp2.metric("⏳ Pendiente de pago", fmt_eur(_pend_pago))
     _df_pend_movil = df_global[df_global["Falta (€)"] > 0] if not df_global.empty else df_global.iloc[0:0]
     if not _df_pend_movil.empty or _restos_sin_apunte:
-        with st.expander(f"⏳ Pendientes de pago/cobro ({len(_df_pend_movil) + len(_restos_sin_apunte)}): pulsa aquí para pagar/cobrar el resto", expanded=bool(_restos_sin_apunte)):
-            st.caption("Cada fraccionado es un solo asiento con la fecha del primer pago y lo que falta: no lo metas de nuevo. Cuando pagues o cobres el resto, pulsa «🟢 Marcar como Pagado/Cobrado» y ese mismo asiento se modificará con la fecha del segundo pago y quedará liquidado; el saldo se moverá en ese momento, sin crear otro asiento.")
+        with st.expander(f"⏳ Pendientes de pago/cobro ({len(_df_pend_movil) + len(_restos_sin_apunte)}): pulsa aquí para añadir pagos", expanded=bool(_restos_sin_apunte)):
+            st.caption("Cada fraccionado es un solo asiento con su lista de pagos y lo que falta: no lo metas de nuevo. Cada vez que pagues o cobres una parte, escribe el importe y la fecha y pulsa «➕ Añadir pago/cobro a este asiento» (vale para el 2º, el 3º y los que hagan falta); solo ese importe mueve el saldo. Cuando completes el total quedará liquidado con todos los pagos y sus fechas, sin crear otro asiento.")
             if not _df_pend_movil.empty:
                 dibujar_tabla_movimientos(_df_pend_movil, prefijo="movil_pend")
             dibujar_restos_sin_apunte(_restos_sin_apunte, prefijo="movil")
@@ -873,10 +1085,11 @@ if modo_movil:
                 if m_es_parcial:
                     _total_m, _liq_m, _pen_m = _m_desglose
                     _f1_m = _fecha_m[:10] if _liq_m > 0 else ""
-                    _obs_m = _obs_base_m + (nota_parcial(m_tipo, _total_m, _liq_m, _pen_m, _f1_m) if _pen_m > 0 else nota_parcial_liquidado(m_tipo, _total_m, _liq_m, _pen_m, _f1_m, ""))
+                    _pagos_m = [{"importe": _liq_m, "fecha": _f1_m}] if _liq_m > 0 else []
+                    _obs_m = _obs_base_m + (nota_parcial(m_tipo, _total_m, _liq_m, _pen_m, _f1_m, pagos=_pagos_m) if _pen_m > 0 else nota_parcial_liquidado(m_tipo, _total_m, _liq_m, _pen_m, _f1_m, "", pagos=_pagos_m))
                     # UN solo asiento: importe total, lo liquidado aparte y
                     # pendiente solo si falta algo. No se crea asiento-resto.
-                    cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente, importe_liquidado, fecha_primer_pago, fecha_segundo_pago) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '')", (_fecha_m, m_tipo, m_cuenta, m_partida, m_proveedor.strip(), m_factura.strip(), m_concepto.strip(), _obs_m, m_pago, _total_m, n_arc, 1 if _pen_m > 0 else 0, _liq_m, _f1_m))
+                    cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente, importe_liquidado, fecha_primer_pago, fecha_segundo_pago, pagos_fraccionados) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '', ?)", (_fecha_m, m_tipo, m_cuenta, m_partida, m_proveedor.strip(), m_factura.strip(), m_concepto.strip(), _obs_m, m_pago, _total_m, n_arc, 1 if _pen_m > 0 else 0, _liq_m, _f1_m, serializar_pagos(_pagos_m)))
                     registrar_auditoria(quien_opera, "NUEVO ASIENTO MÓVIL PARCIAL", f"{m_tipo} total {_total_m:.2f} € en {m_cuenta}: liquidado {_liq_m:.2f} €, pendiente {_pen_m:.2f} €, en un solo asiento ({m_partida} - {m_concepto.strip()[:40]})")
                 else:
                     cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente, importe_liquidado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)", (_fecha_m, m_tipo, m_cuenta, m_partida, m_proveedor.strip(), m_factura.strip(), m_concepto.strip(), _obs_base_m.strip(), m_pago, m_importe, n_arc, round(float(m_importe), 2)))
@@ -1065,7 +1278,7 @@ with p_reg:
                     st.metric("⏳ Falta por pagar/cobrar", fmt_eur(_desglose[2]))
                 else:
                     st.caption("⚠️ Lo pagado/cobrado debe estar entre 0 y el total.")
-            st.caption("Se guarda en un solo asiento con el importe total y la fecha del primer pago: solo lo pagado/cobrado ahora mueve el saldo. Al pagar el resto, ese mismo asiento se modifica con la fecha del segundo pago y queda liquidado, sin crear otro.")
+            st.caption("Se guarda en un solo asiento con el importe total y la fecha del primer pago: solo lo pagado/cobrado ahora mueve el saldo. Después puedes añadir el 2º, el 3º y los pagos que hagan falta en ese mismo asiento, cada uno con su importe y su fecha, hasta dejarlo liquidado sin crear otro.")
             es_pendiente = False
         else:
             importe_liquidado = importe
@@ -1100,10 +1313,11 @@ with p_reg:
                 if es_parcial:
                     _total, _liquidado, _pendiente_resto = _desglose
                     _f1_reg = _fecha_reg[:10] if _liquidado > 0 else ""
-                    _obs_parcial = _obs_base + (nota_parcial(tipo, _total, _liquidado, _pendiente_resto, _f1_reg) if _pendiente_resto > 0 else nota_parcial_liquidado(tipo, _total, _liquidado, _pendiente_resto, _f1_reg, ""))
+                    _pagos_reg = [{"importe": _liquidado, "fecha": _f1_reg}] if _liquidado > 0 else []
+                    _obs_parcial = _obs_base + (nota_parcial(tipo, _total, _liquidado, _pendiente_resto, _f1_reg, pagos=_pagos_reg) if _pendiente_resto > 0 else nota_parcial_liquidado(tipo, _total, _liquidado, _pendiente_resto, _f1_reg, "", pagos=_pagos_reg))
                     # UN solo asiento: importe total, lo liquidado aparte y
                     # pendiente solo si falta algo. No se crea asiento-resto.
-                    cursor.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente, importe_liquidado, fecha_primer_pago, fecha_segundo_pago) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '')", (_fecha_reg, tipo, cuenta, partida, proveedor_nuevo.strip(), num_factura.strip(), concepto.strip(), _obs_parcial, forma_pago, _total, n_arc, 1 if _pendiente_resto > 0 else 0, _liquidado, _f1_reg))
+                    cursor.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente, importe_liquidado, fecha_primer_pago, fecha_segundo_pago, pagos_fraccionados) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, '', ?)", (_fecha_reg, tipo, cuenta, partida, proveedor_nuevo.strip(), num_factura.strip(), concepto.strip(), _obs_parcial, forma_pago, _total, n_arc, 1 if _pendiente_resto > 0 else 0, _liquidado, _f1_reg, serializar_pagos(_pagos_reg)))
                     conn.commit(); conn.sync()
                     registrar_auditoria(quien_opera, "NUEVO ASIENTO PARCIAL", f"{tipo} total {_total:.2f} € en {cuenta}: liquidado {_liquidado:.2f} €, pendiente {_pendiente_resto:.2f} €, en un solo asiento ({partida} - {concepto[:40]})")
                     _mensaje_ok = f"✅ Asiento parcial grabado en un solo asiento: total {fmt_eur(_total)}, liquidado {fmt_eur(_liquidado)} y pendiente {fmt_eur(_pendiente_resto)}."
@@ -1307,11 +1521,11 @@ with p_reg:
 
 with p_fil:
     _df_pendientes = df_global[df_global["Falta (€)"] > 0] if not df_global.empty else df_global.iloc[0:0]
-    with st.expander(f"⏳ Pendientes de pago/cobro ({len(_df_pendientes) + len(_restos_sin_apunte)}): aquí se paga/cobra el resto de un parcial", expanded=not _df_pendientes.empty or bool(_restos_sin_apunte)):
+    with st.expander(f"⏳ Pendientes de pago/cobro ({len(_df_pendientes) + len(_restos_sin_apunte)}): aquí se añaden los pagos de un fraccionado", expanded=not _df_pendientes.empty or bool(_restos_sin_apunte)):
         if _df_pendientes.empty and not _restos_sin_apunte:
             st.caption("No hay nada pendiente de pago ni de cobro.")
         else:
-            st.caption("Cada fraccionado es un solo asiento con la fecha del primer pago y lo que falta: no lo metas de nuevo como movimiento. Cuando pagues o cobres el resto, pulsa «🟢 Marcar como Pagado/Cobrado» y ese mismo asiento se modificará con la fecha del segundo pago y quedará liquidado; el saldo de caja/banco se moverá en ese momento, sin crear otro asiento.")
+            st.caption("Cada fraccionado es un solo asiento con su lista de pagos y lo que falta: no lo metas de nuevo como movimiento. Cada vez que pagues o cobres una parte, escribe el importe y la fecha y pulsa «➕ Añadir pago/cobro a este asiento» (vale para el 2º, el 3º y los que hagan falta); solo ese importe mueve el saldo de caja/banco. Cuando completes el total quedará liquidado con todos los pagos y sus fechas, sin crear otro asiento.")
             if not _df_pendientes.empty:
                 dibujar_tabla_movimientos(_df_pendientes, prefijo="pendientes")
             dibujar_restos_sin_apunte(_restos_sin_apunte, prefijo="diario")
@@ -1381,13 +1595,17 @@ with p_fil:
                     _ed_desglose = desglose_parcial(ed_imp, ed_liq)
                     c_ed2.caption(f"⏳ Falta por pagar/cobrar: **{fmt_eur(_ed_desglose[2])}** (en este mismo asiento)" if _ed_desglose else "⚠️ Lo pagado/cobrado debe estar entre 0 y el importe total.")
                 _ed_f1_0 = _fecha_iso(r_edit.get('Fecha 1er pago', '')) or ((_ed_nota or {}).get('fecha_primer', '') if _ed_nota else '') or (_fecha_iso(r_edit.get('Fecha', '')) if _ed_liquidado0 > 0 and (_ed_nota or _ed_falta0 > 0) else '')
-                _ed_f2_0 = _fecha_iso(r_edit.get('Fecha 2º pago', '')) or ((_ed_nota or {}).get('fecha_segundo', '') if _ed_nota else '')
+                _ed_pagos0 = pagos_de_fila(r_edit, _ed_liquidado0, _ed_falta0) if (_ed_nota or _ed_falta0 > 0) else []
+                _ed_f2_0 = (_ed_pagos0[-1]["fecha"] if _ed_pagos0 else "") or _fecha_iso(r_edit.get('Fecha 2º pago', '')) or ((_ed_nota or {}).get('fecha_ultimo', '') if _ed_nota else '')
                 ed_f1 = ed_f2 = ""
                 if not _ed_es_resto_antiguo and (_ed_nota or _ed_falta0 > 0 or _ed_f1_0 or _ed_f2_0):
                     _cf1, _cf2 = c_ed2.columns(2)
                     ed_f1 = _cf1.text_input("Fecha 1er pago/cobro (AAAA-MM-DD):", value=_ed_f1_0, key=f"cef_f1_{id_a_editar}")
-                    ed_f2 = _cf2.text_input("Fecha 2º pago/cobro (AAAA-MM-DD):", value=_ed_f2_0, key=f"cef_f2_{id_a_editar}")
-                    c_ed2.caption("En un fraccionado constan las dos fechas en el mismo asiento. Si dejas el 2º pago vacío y lo dejas liquidado, se pondrá la fecha de hoy.")
+                    ed_f2 = _cf2.text_input("Fecha último pago/cobro (AAAA-MM-DD):", value=_ed_f2_0, key=f"cef_f2_{id_a_editar}")
+                    if _ed_pagos0:
+                        c_ed2.caption("Pagos de este asiento: " + texto_pagos(str(r_edit.get('Tipo', '') or ''), _ed_pagos0) + ". Si cambias lo pagado/cobrado, la diferencia se ajusta en el último pago sin perder los anteriores.")
+                    else:
+                        c_ed2.caption("En un fraccionado constan todos los pagos con su fecha en el mismo asiento.")
                 ed_file = st.file_uploader("📷 Añadir o Cambiar Foto del Ticket/Recibo:", type=["png", "jpg", "jpeg", "pdf"], key=f"cef_file_{id_a_editar}", disabled=es_solo_lectura)
 
                 if st.button("💾 GUARDAR CAMBIOS EN EL ASIENTO", use_container_width=True, disabled=es_solo_lectura, key=f"cef_btn_save_{id_a_editar}"):
@@ -1401,21 +1619,23 @@ with p_fil:
                     _ed_obs_final = ed_obs.strip()
                     _ed_f1 = _fecha_iso(ed_f1) if ed_f1 else ""
                     _ed_f2 = _fecha_iso(ed_f2) if ed_f2 else ""
+                    _ed_pagos_final = _ed_pagos0
                     if not _ed_es_resto_antiguo:
                         _ed_tipo = str(r_edit.get('Tipo', '') or '').strip()
-                        if _ed_falta > 0:
-                            _ed_f2 = ""
+                        if _ed_nota or _ed_falta > 0 or _ed_pagos0:
                             if _ed_liquidado > 0 and not _ed_f1:
                                 _ed_f1 = _fecha_iso(ed_fec) or ahora_madrid().strftime("%Y-%m-%d")
-                            _ed_obs_final = reemplazar_nota_parcial(_ed_obs_final, nota_parcial(_ed_tipo, _ed_total, _ed_liquidado, _ed_falta, _ed_f1))
-                        elif _ed_nota:
-                            _antes_liq = _ed_nota.get("primer_importe", _ed_nota["liquidado"]) if _ed_nota.get("estado") == "liquidado" else _ed_nota["liquidado"]
-                            _antes_pen = _ed_nota.get("segundo_importe", _ed_nota["pendiente"]) if _ed_nota.get("estado") == "liquidado" else _ed_nota["pendiente"]
-                            if _antes_pen > 0 and not _ed_f2:
-                                _ed_f2 = ahora_madrid().strftime("%Y-%m-%d")
-                            if _antes_liq > 0 and not _ed_f1:
-                                _ed_f1 = _fecha_iso(ed_fec)
-                            _ed_obs_final = reemplazar_nota_parcial(_ed_obs_final, nota_parcial_liquidado(_ed_tipo, _ed_total, _antes_liq, _antes_pen, _ed_f1, _ed_f2))
+                            _ed_pagos_final = ajustar_pagos(_ed_pagos0, _ed_liquidado, fecha_ajuste=_ed_f2 or ahora_madrid().strftime("%Y-%m-%d"), fecha_primera=_ed_f1)
+                            if _ed_pagos_final and _ed_f1:
+                                _ed_pagos_final[0]["fecha"] = _ed_f1
+                            if len(_ed_pagos_final) > 1 and _ed_f2:
+                                _ed_pagos_final[-1]["fecha"] = _ed_f2
+                            _ed_f1 = _ed_pagos_final[0]["fecha"] if _ed_pagos_final else ""
+                            _ed_f2 = _ed_pagos_final[1]["fecha"] if len(_ed_pagos_final) > 1 else ""
+                            if _ed_falta > 0:
+                                _ed_obs_final = reemplazar_nota_parcial(_ed_obs_final, nota_parcial(_ed_tipo, _ed_total, _ed_liquidado, _ed_falta, _ed_f1, pagos=_ed_pagos_final))
+                            elif _ed_nota or _ed_pagos_final:
+                                _ed_obs_final = reemplazar_nota_parcial(_ed_obs_final, nota_parcial_liquidado(_ed_tipo, _ed_total, pagos=_ed_pagos_final))
                     n_arc = r_edit.get('Comprobante') if r_edit.get('Comprobante') else ""
                     if ed_file is not None:
                         n_arc = nombre_archivo_seguro(ed_file.name)
@@ -1424,7 +1644,7 @@ with p_fil:
                     if _ed_es_resto_antiguo:
                         cur.execute("UPDATE contabilidad SET fecha=?, origen_destino=?, partida=?, proveedor=?, forma_pago=?, num_factura=?, concepto=?, observaciones=?, importe=?, comprobante=? WHERE id=?", (ed_fec, ed_cue, ed_par, ed_prov.strip(), ed_pag, ed_fac.strip(), ed_con.strip(), _ed_obs_final, _ed_total, n_arc, id_a_editar))
                     else:
-                        cur.execute("UPDATE contabilidad SET fecha=?, origen_destino=?, partida=?, proveedor=?, forma_pago=?, num_factura=?, concepto=?, observaciones=?, importe=?, comprobante=?, pendiente=?, importe_liquidado=?, fecha_primer_pago=?, fecha_segundo_pago=? WHERE id=?", (ed_fec, ed_cue, ed_par, ed_prov.strip(), ed_pag, ed_fac.strip(), ed_con.strip(), _ed_obs_final, _ed_total, n_arc, 1 if _ed_falta > 0 else 0, _ed_liquidado, _ed_f1, _ed_f2, id_a_editar))
+                        cur.execute("UPDATE contabilidad SET fecha=?, origen_destino=?, partida=?, proveedor=?, forma_pago=?, num_factura=?, concepto=?, observaciones=?, importe=?, comprobante=?, pendiente=?, importe_liquidado=?, fecha_primer_pago=?, fecha_segundo_pago=?, pagos_fraccionados=? WHERE id=?", (ed_fec, ed_cue, ed_par, ed_prov.strip(), ed_pag, ed_fac.strip(), ed_con.strip(), _ed_obs_final, _ed_total, n_arc, 1 if _ed_falta > 0 else 0, _ed_liquidado, _ed_f1, _ed_f2, serializar_pagos(_ed_pagos_final), id_a_editar))
                     conn.commit(); conn.sync()
                     registrar_auditoria(quien_opera, "EDITAR ASIENTO", f"Asiento #{id_a_editar}: total {float(r_edit.get('Importe (€)')):.2f} € → {_ed_total:.2f} €, liquidado {_ed_liquidado:.2f} €, pendiente {_ed_falta:.2f} €; concepto «{str(r_edit.get('Concepto'))[:40]}» → «{ed_con.strip()[:40]}»")
                     st.cache_data.clear()
