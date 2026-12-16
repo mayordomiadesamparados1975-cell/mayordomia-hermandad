@@ -401,6 +401,28 @@ def liquidado_y_falta_fila(row):
         es_pend = False
     return (0.0, total) if es_pend else (total, 0.0)
 
+def es_fraccionado_sin_liquidar(row):
+    """True si es un pago/cobro fraccionado al que aún le falta una parte.
+
+    Esos asientos ya salen en el desplegable «Pendientes de pago/cobro»,
+    donde se les añaden los pagos, así que el listado de movimientos del
+    Libro Diario no los repite: aparecen allí cuando quedan liquidados.
+    Un pendiente ordinario entero (sin fraccionar) no entra aquí y sigue
+    saliendo en el listado como hasta ahora. Solo decide qué se dibuja en
+    el listado; saldos, totales, filtros y Excel/PDF no se tocan.
+    """
+    liquidado, falta = liquidado_y_falta_fila(row)
+    if falta <= 0.005:
+        return False
+    if liquidado > 0.005:
+        return True
+    # Fraccionado creado sin primer pago todavía, o resto antiguo pendiente:
+    # falta todo, pero consta como fraccionado en observaciones/concepto.
+    nota = parse_nota_parcial(row.get("Observaciones", "")) if hasattr(row, "get") else None
+    if nota and nota.get("estado") == "pendiente" and float(nota.get("pendiente") or 0) > 0.005:
+        return True
+    return str(row.get("Concepto", "") or "").strip().endswith("(resto pendiente)") if hasattr(row, "get") else False
+
 def buscar_asiento_original_parcial(df, fila_resto):
     """Asiento original de un resto antiguo «(resto pendiente)», si es único."""
     concepto = str(fila_resto.get("Concepto", "") or "").strip()
@@ -1525,7 +1547,7 @@ with p_fil:
         if _df_pendientes.empty and not _restos_sin_apunte:
             st.caption("No hay nada pendiente de pago ni de cobro.")
         else:
-            st.caption("Cada fraccionado es un solo asiento con su lista de pagos y lo que falta: no lo metas de nuevo como movimiento. Cada vez que pagues o cobres una parte, escribe el importe y la fecha y pulsa «➕ Añadir pago/cobro a este asiento» (vale para el 2º, el 3º y los que hagan falta); solo ese importe mueve el saldo de caja/banco. Cuando completes el total quedará liquidado con todos los pagos y sus fechas, sin crear otro asiento.")
+            st.caption("Cada fraccionado es un solo asiento con su lista de pagos y lo que falta: no lo metas de nuevo como movimiento. Mientras no esté liquidado sale solo aquí, en Pendientes, y no se repite en el listado de movimientos; cuando completes el total aparecerá en el listado ya liquidado, con todos los pagos y sus fechas, sin crear otro asiento. Cada vez que pagues o cobres una parte, escribe el importe y la fecha y pulsa «➕ Añadir pago/cobro a este asiento» (vale para el 2º, el 3º y los que hagan falta); solo ese importe mueve el saldo de caja/banco.")
             if not _df_pendientes.empty:
                 dibujar_tabla_movimientos(_df_pendientes, prefijo="pendientes")
             dibujar_restos_sin_apunte(_restos_sin_apunte, prefijo="diario")
@@ -1679,8 +1701,23 @@ with p_fil:
         subtitulo_pdf = f"Filtro ({f_cuenta} | {f_tipo})" + (" - Agrupado por Conceptos" if agrupar_conceptos else "")
         with cb1: st.download_button(label="👑 Imprimir Extracto Horizontal en PDF", data=generar_pdf_resumen(df_f, subtitulo_pdf, agrupar=agrupar_conceptos), file_name="Extracto_Horizontal_Desamparados.pdf", mime="application/pdf", use_container_width=True)
         with cb2: st.download_button(label="📊 Exportar Tabla a Excel (.xlsx)", data=generar_excel(df_f, agrupar=agrupar_conceptos), file_name="Contabilidad_Desamparados.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)        
-        with st.expander(f"📋 Desplegar / Ocultar Listado de Movimientos ({len(df_f)} apuntes encontrados)", expanded=False):
-            dibujar_tabla_movimientos(df_f)
+        # Solo para dibujar el listado: los fraccionados sin liquidar ya
+        # están arriba en «Pendientes de pago/cobro» y no se repiten aquí.
+        # df_f queda intacto, así que totales, filtros y Excel/PDF siguen
+        # contando lo ya pagado/cobrado de esos asientos como hasta ahora.
+        _es_frac_sin_liq = df_f.apply(es_fraccionado_sin_liquidar, axis=1)
+        df_listado = df_f.loc[~_es_frac_sin_liq]
+        _n_frac_ocultos = int(_es_frac_sin_liq.sum())
+        _titulo_listado = f"📋 Desplegar / Ocultar Listado de Movimientos ({len(df_listado)} apuntes)"
+        if _n_frac_ocultos:
+            _titulo_listado += f" · {_n_frac_ocultos} fraccionado{'s' if _n_frac_ocultos != 1 else ''} sin liquidar en Pendientes"
+        with st.expander(_titulo_listado, expanded=False):
+            if _n_frac_ocultos:
+                st.caption("Los fraccionados sin liquidar no salen en este listado para no duplicarlos: están arriba, en «⏳ Pendientes de pago/cobro», donde se les añaden los pagos. Cuando queden liquidados del todo aparecerán aquí. Los totales de arriba y el Excel/PDF no cambian: siguen contando lo ya pagado/cobrado de esos asientos.")
+            if df_listado.empty:
+                st.caption("No hay movimientos liquidados que coincidan con los filtros seleccionados.")
+            else:
+                dibujar_tabla_movimientos(df_listado)
 
     else:
         st.info("No hay movimientos que coincidan con los filtros seleccionados.")
