@@ -251,6 +251,14 @@ def generar_pdf_presupuesto_global(df_ing, df_gas):
     tf = RLTable([[Paragraph("<b>___________________________</b><br/>Vº Bº El Hermano Mayor", ParagraphStyle('F1', alignment=1, fontSize=8)), Paragraph("<b>___________________________</b><br/>El Mayordomo", ParagraphStyle('F2', alignment=1, fontSize=8)), Paragraph("<b>___________________________</b><br/>El Secretario", ParagraphStyle('F3', alignment=1, fontSize=8))]], colWidths=(176, 176, 176)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
     doc.build(story, onFirstPage=marca_agua_vertical, onLaterPages=marca_agua_vertical); buf.seek(0); return buf
 def generar_informe_arzobispado(df_global, dict_pres):
+    """Impreso oficial de rendición de cuentas de la Archidiócesis de Sevilla.
+
+    Reproduce el impreso de Administración General (resumen, desglose de
+    gastos, desglose de ingresos, estado financiero a 31 de diciembre y
+    Anexo I), sin escudo ni marca de agua de la hermandad. Los documentos
+    internos (cabildo, libro diario, recibos) no se tocan.
+    Devuelve (resumen, desglose, excel, pdf_resumen, pdf_completo).
+    """
     if df_global is not None and not df_global.empty and "Partida" in df_global.columns:
         df_global = df_global.copy()
         df_global['Partida'] = df_global['Partida'].replace({
@@ -260,42 +268,198 @@ def generar_informe_arzobispado(df_global, dict_pres):
             "EH1 - Donativos y Limosnas": "EH2 - Otros donativos sin finalidad específica",
             "IH2 - Ambigú / Convivencias": "IH2 - Otros ingresos de actividades económicas",
         })
+    if df_global is None:
+        df_global = pd.DataFrame(columns=["Tipo", "Cuenta", "Partida", "Importe (€)"])
+    dict_pres = dict_pres or {}
+
+    # Grupos y subcuentas tal cual figuran en el impreso oficial.
     gastos_grupos = [
-        ("LH", "COMPRAS (para vender)"), ("MH", "GASTOS DE PERSONAL"), ("NH", "SUBSIDIO SACERDOTE (Estipendio)"),
-        ("OH", "GASTOS FINANCIEROS"), ("PH", "IMPUESTOS Y TASAS"), ("QH", "SUMINISTROS Y CONSERVACIÓN"),
-        ("RH", "SALIDA DE LA COFRADÍA"), ("SH", "GASTOS DE FUNCIONAMIENTO"), ("TH", "ACTIVIDADES PASTORALES Y ASIST"),
-        ("UH", "OTROS"), ("VH", "COMUNICACIÓN DE BIENES")
+        ("LH", "COMPRAS (para vender)"), ("MH", "GASTOS DE PERSONAL"),
+        ("NH", "SUBSIDIO SACERDOTE (Estipendio)"), ("OH", "GASTOS FINANCIEROS"),
+        ("PH", "IMPUESTOS Y TASAS"), ("QH", "SUMINISTROS Y CONSERVACIÓN"),
+        ("RH", "SALIDA DE LA COFRADÍA"), ("SH", "GASTOS DE FUNCIONAMIENTO"),
+        ("TH", "ACTIVIDADES PASTORALES Y ASIST"), ("UH", "OTROS"),
+        ("VH", "COMUNICACIÓN DE BIENES"),
     ]
     ing_ord_grupos = [
-        ("AH", "POR SERVICIOS"), ("BH", "RENTAS DEL PATRIMONIO INMOB."), ("CH", "RENTAS DEL PATRIMONIO MOB."),
-        ("DH", "APORTACIÓN DE LOS FIELES"), ("EH", "DONATIVOS Y LIMOSNAS"), ("IH", "ACTIVIDADES ECONOMICAS")
+        ("AH", "POR SERVICIOS"), ("BH", "RENTAS DEL PATRIMONIO INMOB."),
+        ("CH", "RENTAS DEL PATRIMONIO MOB."), ("DH", "APORTACIÓN DE LOS FIELES"),
+        ("EH", "DONATIVOS Y LIMOSNAS"), ("IH", "ACTIVIDADES ECONOMICAS"),
     ]
     ing_no_ord_grupos = [
-        ("FH", "SUBVENCIONES"), ("GH", "OBRAS ASISTENCIALES"), ("HH", "OTROS INGRESOS")
+        ("FH", "SUBVENCIONES"), ("GH", "OBRAS ASISTENCIALES"), ("HH", "OTROS INGRESOS"),
     ]
-    todos_codigos_2 = {c: n for c, n in (gastos_grupos + ing_ord_grupos + ing_no_ord_grupos)}
-    subgrupos_data = {c: {"p": 0.0, "r": 0.0, "hijos": list()} for c in todos_codigos_2}
-    filas_detalle = list()
-    for tipo_op in ["Gasto", "Ingreso"]:
-        for p in obtener_partidas(tipo_op):
-            p_str = str(p).strip()
-            partes = p_str.split(" - ", 1)
-            cod_part = partes[0].strip() if len(partes) > 1 else p_str[:3].strip()
-            nom_sub = partes[1].strip() if len(partes) > 1 else p_str
-            cod_2 = cod_part[:2].upper()
-            pres_v = float(dict_pres.get(p, 0.0))
-            real_v = float(_serie_liquidado(df_global)[(df_global['Tipo'] == tipo_op) & (df_global['Partida'] == p)].sum()) if not df_global.empty else 0.0
-            filas_detalle.append({"Tipo": tipo_op.upper(), "Grupo": cod_2, "Cuenta": cod_part, "Nombre": nom_sub, "Presupuesto (€)": pres_v, "Real (€)": real_v})
-            if cod_2 in subgrupos_data:
-                subgrupos_data[cod_2]["p"] += pres_v
-                subgrupos_data[cod_2]["r"] += real_v
-                if len(cod_part) > 2:
-                    subgrupos_data[cod_2]["hijos"].append((cod_part, nom_sub, real_v))
+    titulos_desglose = {
+        "LH": "LH - COMPRAS (para vender)", "MH": "MH - GASTOS DE PERSONAL",
+        "NH": "NH - SUBSIDIO DEL SACERDOTE", "OH": "OH - GASTOS FINANCIEROS",
+        "PH": "PH - IMPUESTOS Y TASAS", "QH": "QH - SUMINISTROS Y CONSERVACIÓN",
+        "RH": "RH - SALIDA DE LA COFRADÍA", "SH": "SH - GASTOS DE FUNCIONAMIENTO",
+        "TH": "TH - ACTIVIDADES PASTORALES Y ASISTENCIALES", "UH": "UH - OTROS",
+        "VH": "VH - COMUNICACIÓN DE BIENES",
+        "AH": "AH - ORDINARIOS - POR SERVICIOS",
+        "BH": "BH - ORDINARIOS - RENTAS DEL PATRIMONIO INMOBILIARIO",
+        "CH": "CH - ORDINARIOS - RENTAS DEL PATRIMONIO MOBILIARIO",
+        "DH": "DH - ORDINARIOS - APORTACIÓN DE LOS FIELES",
+        "EH": "EH - ORDINARIOS - DONATIVOS Y LIMOSNAS",
+        "IH": "IH - ORDINARIOS - ACTIVIDADES ECONOMICAS",
+        "FH": "FH - NO ORDINARIOS - SUBVENCIONES (ayudas financieras no reintegrables)",
+        "GH": "GH - NO ORDINARIOS - OBRAS ASISTENCIALES",
+        "HH": "HH - NO ORDINARIOS - OTROS INGRESOS",
+    }
+    subcuentas_oficiales = {
+        "LH": [("LH1", "Velones, velas, lamparillas, medallas, etc."),
+               ("LH2", "Publicaciones: folletos, libros, etc."), ("LH3", "Otros")],
+        "MH": [("MH1", "Personal seglar habitual"),
+               ("MH2", "Seguridad Social del personal seglar"),
+               ("MH3", "Suplencias del personal seglar habitual"),
+               ("MH4", "Desplazamientos"), ("MH5", "Cobranza"), ("MH6", "Costaleros")],
+        "NH": [("NH1", "Subsidio del Sacerdote (Estipendio)")],
+        "OH": [("OH1", "Intereses de préstamos recibidos"),
+               ("OH2", "Comisiones bancarias"), ("OH3", "Otros")],
+        "PH": [("PH1", "De organismos estatales / autonómicos"),
+               ("PH2", "De organismos locales: Ayuntamiento, etc."),
+               ("PH3", "Otros impuestos o Tasas")],
+        "QH": [("QH1", "Agua, gas, electricidad"), ("QH2", "Material de limpieza"),
+               ("QH3", "Reparaciones: obras en inmuebles y locales"),
+               ("QH4", "Asistencia técnica maquinaria: servicios y reparaciones"),
+               ("QH5", "Seguros: responsabilidad civil, multierriesgo, accidente y similares"),
+               ("QH6", "Cuotas alquiler de arrendamientos"), ("QH7", "Portes mercancías"),
+               ("QH8", "Mantenimiento: -Pasos, enseres..."), ("QH9", "Otros")],
+        "RH": [("RH1", "Cera"), ("RH2", "Música"), ("RH3", "Flores"), ("RH4", "Otros"),
+               ("RH5", "Salidas Extraordinarias de la Cofradía")],
+        "SH": [("SH1", "Material de oficina: papelería, impresos oficiales, etc."),
+               ("SH2", "Correos y teléfono"),
+               ("SH3", "Atenciones a personas ajenas (no de caridad)"),
+               ("SH4", "Material de publicidad o propaganda"),
+               ("SH5", "Actos jurídicos: abogados, notarios, etc.")],
+        "TH": [("TH1", "Material para culto: hostias, vino, cera, libros litúrgicos..."),
+               ("TH2", "Actividades de evangelización: catequesis y cultos"),
+               ("TH3", "Actividades asistenciales sociales (Bolsa de Caridad)"),
+               ("TH4", "Actividades culturales: conferencias, cursillos, etc."),
+               ("TH5", "Actividades Pastorales extraordinarias"),
+               ("TH6", "Obras asistenciales extraordinarias")],
+        "UH": [("UH1", "Obras extraordinarias"),
+               ("UH2", "Otros gastos: compra de mobiliario, etc."),
+               ("UH3", "Amortizaciones"), ("UH4", "Provisiones"),
+               ("UH5", "Cuotas Incobrables")],
+        "VH": [("VH1", "Fondo Común Diocesano"),
+               ("VH2", "Cuotas a entidades diocesanas (Seminario, Casa Sacerdotal, ...)"),
+               ("VH3", "Ayudas a parroquias"),
+               ("VH4", "Ayudas a entidades extradiocesanas (Conventos, Manos Unidas, OMP ....)")],
+        "AH": [("AH1", "Venta de cera y objetos religiosos, fotos, medallas, etc."),
+               ("AH2", "Venta libros, publicaciones"),
+               ("AH3", "Otros Ingresos por Servicios"),
+               ("AH4", "Subvención Consejo Cofradías")],
+        "BH": [("BH1", "Rentas de fincas, locales, etc.")],
+        "CH": [("CH1", "Intereses de inversiones: acciones, IPF, etc."),
+               ("CH2", "Intereses de cuentas en Bancos o Cajas"),
+               ("CH3", "Intereses de préstamos concedidos")],
+        "DH": [("DH1", "Cuota de Hermanos"), ("DH2", "Papeleta de Sitio")],
+        "EH": [("EH1", "Cepillos"), ("EH2", "Otros donativos sin finalidad específica"),
+               ("EH3", "Rifas, lotería y otros"),
+               ("EH4", "Recibido con ocasión de Sacramentos y Sacramentales")],
+        "IH": [("IH1", "Cuotas de museos, exposiciones artísticas"),
+               ("IH2", "Otros ingresos de actividades económicas")],
+        "FH": [("FH1", "De entidades no oficiales: Bancos, otras."),
+               ("FH2", "De entidades oficiales: Estado, Autonomía, Locales")],
+        "GH": [("GH1", "OBRAS ASISTENCIALES: caridad o promoción (NO CÁRITAS)")],
+        "HH": [("HH1", "Donativos y cuotas con destino determinado"),
+               ("HH2", "Colectas para casos parroquiales extraordinarios")],
+    }
+    grupos_por_tipo = {
+        "Gasto": [c for c, _ in gastos_grupos],
+        "Ingreso": [c for c, _ in ing_ord_grupos + ing_no_ord_grupos],
+    }
+    codigos_oficiales = {cod for subs in subcuentas_oficiales.values() for cod, _ in subs}
 
-    filas_resumen = list()
-    for sec_nom, lista_g in [("GASTOS", gastos_grupos), ("INGRESOS ORDINARIOS", ing_ord_grupos), ("INGRESOS NO ORDINARIOS", ing_no_ord_grupos)]:
+    def _codigo_y_nombre(partida):
+        texto = str(partida or "").strip()
+        partes = texto.split(" - ", 1)
+        if len(partes) > 1:
+            return partes[0].strip().upper(), partes[1].strip()
+        return texto[:3].strip().upper(), texto
+
+    # Importes reales (solo lo liquidado) y presupuestados por subcuenta,
+    # sumados directamente de los movimientos: así ninguna partida vinculada
+    # a Palacio se queda fuera aunque ya no esté en el catálogo de la app.
+    real_por_cuenta = {}
+    pres_por_cuenta = {}
+    nombre_por_cuenta = {}
+    sin_partida_oficial = 0.0
+    if not df_global.empty and "Partida" in df_global.columns:
+        serie_liq = _serie_liquidado(df_global)
+        for idx, fila in df_global.iterrows():
+            tipo = str(fila.get("Tipo", "")).strip()
+            if tipo not in grupos_por_tipo:
+                continue
+            cod, nom = _codigo_y_nombre(fila.get("Partida"))
+            if cod[:2] not in grupos_por_tipo[tipo]:
+                sin_partida_oficial += float(serie_liq.loc[idx])
+                continue
+            clave = (tipo, cod)
+            real_por_cuenta[clave] = real_por_cuenta.get(clave, 0.0) + float(serie_liq.loc[idx])
+            nombre_por_cuenta.setdefault(clave, nom)
+    for partida_pres, importe_pres in dict_pres.items():
+        try:
+            importe_pres = float(importe_pres or 0.0)
+        except Exception:
+            importe_pres = 0.0
+        if importe_pres == 0.0:
+            continue
+        cod, nom = _codigo_y_nombre(partida_pres)
+        for tipo in ("Gasto", "Ingreso"):
+            if cod[:2] in grupos_por_tipo[tipo]:
+                clave = (tipo, cod)
+                pres_por_cuenta[clave] = pres_por_cuenta.get(clave, 0.0) + importe_pres
+                nombre_por_cuenta.setdefault(clave, nom)
+                break
+
+    def _hijos_de_grupo(tipo, grupo):
+        hijos = []
+        for cod, nom in subcuentas_oficiales.get(grupo, []):
+            clave = (tipo, cod)
+            hijos.append((cod, nom, real_por_cuenta.get(clave, 0.0),
+                          pres_por_cuenta.get(clave, 0.0)))
+        extras = sorted(
+            cod for (t, cod) in set(real_por_cuenta) | set(pres_por_cuenta)
+            if t == tipo and cod[:2] == grupo and cod not in codigos_oficiales
+        )
+        for cod in extras:
+            clave = (tipo, cod)
+            nom = nombre_por_cuenta.get(clave, cod)
+            if len(cod) == 2:
+                nom = f"{nom} (partida general del grupo)"
+            hijos.append((cod, nom, real_por_cuenta.get(clave, 0.0),
+                          pres_por_cuenta.get(clave, 0.0)))
+        return hijos
+
+    subgrupos_data = {}
+    filas_detalle = []
+    for tipo, lista_grupos in (("Gasto", gastos_grupos),
+                               ("Ingreso", ing_ord_grupos + ing_no_ord_grupos)):
+        for grupo, _nom_grupo in lista_grupos:
+            hijos = _hijos_de_grupo(tipo, grupo)
+            subgrupos_data[grupo] = {
+                "r": sum(h[2] for h in hijos),
+                "p": sum(h[3] for h in hijos),
+                "hijos": hijos,
+            }
+            for cod, nom, real_v, pres_v in hijos:
+                filas_detalle.append({
+                    "Tipo": tipo.upper(), "Grupo": grupo, "Cuenta": cod,
+                    "Nombre": nom, "Presupuesto (€)": pres_v, "Real (€)": real_v,
+                })
+
+    filas_resumen = []
+    for sec_nom, lista_g in (("GASTOS", gastos_grupos),
+                             ("INGRESOS ORDINARIOS", ing_ord_grupos),
+                             ("INGRESOS NO ORDINARIOS", ing_no_ord_grupos)):
         for c2, nom2 in lista_g:
-            filas_resumen.append({"Bloque": sec_nom, "Código": c2, "Concepto Oficial": nom2, "Presupuesto (€)": subgrupos_data[c2]["p"], "Real (€)": subgrupos_data[c2]["r"]})
+            filas_resumen.append({
+                "Bloque": sec_nom, "Código": c2, "Concepto Oficial": nom2,
+                "Presupuesto (€)": subgrupos_data[c2]["p"],
+                "Real (€)": subgrupos_data[c2]["r"],
+            })
     df_res3 = pd.DataFrame(filas_resumen)
     df_det = pd.DataFrame(filas_detalle)
     buf_ex = io.BytesIO()
@@ -303,121 +467,354 @@ def generar_informe_arzobispado(df_global, dict_pres):
         df_res3.to_excel(writer, index=False, sheet_name='Resumen_Palacio_2_Letras')
         df_det.to_excel(writer, index=False, sheet_name='Desglose_Subcuentas')
     buf_ex.seek(0)
-    df_sal = leer_tabla_turso("SELECT caja_inicio, banco_inicio FROM saldos_iniciales WHERE id = 1")
-    caja_ini = float(df_sal.iloc[0]['caja_inicio']) if not df_sal.empty else 0.0
-    banco_ini = float(df_sal.iloc[0]['banco_inicio']) if not df_sal.empty else 0.0
-    def construir_pdf_palacio(desarrollado=False):
-        b_pdf = io.BytesIO()
-        doc = SimpleDocTemplate(b_pdf, pagesize=letter, rightMargin=28, leftMargin=28, topMargin=25, bottomMargin=25)
-        story = list(); styles = getSampleStyleSheet(); burdeos = colors.HexColor("#800020"); gris_cab = colors.Color(0.82, 0.84, 0.86, alpha=0.38); gris_suave = colors.Color(0.95, 0.96, 0.97, alpha=0.30)
-        n_st = ParagraphStyle('N', parent=styles['Normal'], fontSize=7.6, leading=9.5)
-        n_der = ParagraphStyle('ND', parent=styles['Normal'], fontSize=7.6, leading=9.5, alignment=2)
-        n_cen = ParagraphStyle('NC', parent=styles['Normal'], fontSize=7.6, leading=9.5, alignment=1)
+
+    # Saldos: iniciales, finales de caja/banco y pendientes de cobrar/pagar.
+    caja_ini = banco_ini = 0.0
+    try:
+        df_sal = leer_tabla_turso("SELECT caja_inicio, banco_inicio FROM saldos_iniciales WHERE id = 1")
+        if not df_sal.empty:
+            caja_ini = float(df_sal.iloc[0]['caja_inicio'])
+            banco_ini = float(df_sal.iloc[0]['banco_inicio'])
+    except Exception:
+        pass
+    saldo_caja, saldo_banco = caja_ini, banco_ini
+    pendiente_cobrar = pendiente_pagar = 0.0
+    if not df_global.empty and "Tipo" in df_global.columns:
+        serie_liq = _serie_liquidado(df_global)
+        for idx, fila in df_global.iterrows():
+            tipo = str(fila.get("Tipo", "")).strip()
+            cuenta = str(fila.get("Cuenta", "")).strip()
+            importe_liq = float(serie_liq.loc[idx])
+            if tipo == "Ingreso":
+                pendiente_cobrar += _falta_fila(fila)
+                if cuenta == "Caja":
+                    saldo_caja += importe_liq
+                elif cuenta == "Banco":
+                    saldo_banco += importe_liq
+            elif tipo == "Gasto":
+                pendiente_pagar += _falta_fila(fila)
+                if cuenta == "Caja":
+                    saldo_caja -= importe_liq
+                elif cuenta == "Banco":
+                    saldo_banco -= importe_liq
+    try:
+        df_trasp = leer_tabla_turso("SELECT origen, destino, importe FROM traspasos_internos")
+        for _, ft in df_trasp.iterrows():
+            importe_tr = float(ft.get('importe') or 0.0)
+            if str(ft.get('origen')) == "Caja":
+                saldo_caja -= importe_tr
+            elif str(ft.get('origen')) == "Banco":
+                saldo_banco -= importe_tr
+            if str(ft.get('destino')) == "Caja":
+                saldo_caja += importe_tr
+            elif str(ft.get('destino')) == "Banco":
+                saldo_banco += importe_tr
+    except Exception:
+        pass
+
+    try:
         df_leg = leer_tabla_turso("SELECT clave, valor FROM config_sistema WHERE clave LIKE 'leg_%'")
         d_leg = dict(zip(df_leg['clave'], df_leg['valor'])) if not df_leg.empty else {}
-        v_cif = d_leg.get("leg_cif", "________________")
-        v_loc = d_leg.get("leg_loc", "Sevilla")
-        v_par = d_leg.get("leg_par", "__________________________")
-        v_reg = d_leg.get("leg_reg", "____________")
-        v_ley = d_leg.get("leg_ley", "NO")
-        marca_si = "<b>[ X ]</b>" if v_ley == "SI" else "[   ]"
-        marca_no = "<b>[ X ]</b>" if v_ley != "SI" else "[   ]"
-        esc_cell = RLImage("escudo.png", width=52, height=52) if os.path.exists("escudo.png") else ""
-        ficha_izq = Paragraph(
-            f"<b>HERMANDAD:</b> NUESTRA SEÑORA DE LOS DESAMPARADOS<br/>"
-            f"<b>CIF:</b> {v_cif} &nbsp;&nbsp;&nbsp; <b>Localidad:</b> {v_loc}<br/>"
-            f"<b>Parroquia:</b> {v_par}<br/>"
-            f"<b>Inscripción Registro Entidad Religiosa nº:</b> {v_reg}<br/>"
-            f"Acogida a Ley 49/2002 entidades sin ánimo de lucro e incentivos fiscales al mecenazgo: &nbsp; SI {marca_si} &nbsp;&nbsp; NO {marca_no}",
-            ParagraphStyle('Leg', parent=styles['Normal'], fontSize=8, leading=11.5)
-        )
-        cab_der = Paragraph("<b>Archidiócesis de Sevilla</b><br/><font size='7.5' color='#4B5563'>Administración General<br/>Protectorado Canónico</font>", ParagraphStyle('Arz', alignment=1, fontSize=9.5, textColor=burdeos, leading=11))
-        t_cab = RLTable([[ficha_izq, esc_cell, cab_der]], colWidths=(365, 65, 120))
-        t_cab.setStyle(TableStyle([('VALIGN', (0,0), (-1,-1), 'TOP'), ('ALIGN', (1,0), (2,0), 'CENTER')]))
-        story.append(t_cab); story.append(Spacer(1, 10))
-        tot_gas = sum(subgrupos_data[c]["r"] for c, _ in gastos_grupos)
-        tot_ing_ord = sum(subgrupos_data[c]["r"] for c, _ in ing_ord_grupos)
-        tot_ing_no = sum(subgrupos_data[c]["r"] for c, _ in ing_no_ord_grupos)
-        tot_ing_gen = tot_ing_ord + tot_ing_no
-        if not desarrollado:
-            story.append(Paragraph(f"<b>RESUMEN DE CUENTAS EJERCICIO {date.today().year}</b>", ParagraphStyle('TitR', alignment=1, fontSize=11, textColor=burdeos)))
-            story.append(Spacer(1, 8))
-            t_g = [[Paragraph("<b>GASTOS</b>", n_cen), "", ""]]
-            for c, n in gastos_grupos:
-                t_g.append([Paragraph(f"<b>{c}</b>", n_cen), Paragraph(n, n_st), Paragraph(f"{fmt_eur(subgrupos_data[c]['r'])}", n_der)])
-            t_g.append(["", Paragraph("<b>TOTAL GASTOS</b>", n_der), Paragraph(f"<b>{fmt_eur(tot_gas)}</b>", n_der)])
-            tbl_g = RLTable(t_g, colWidths=(26, 178, 64))
-            tbl_g.setStyle(TableStyle([('SPAN', (0,0), (-1,0)), ('BACKGROUND', (0,0), (-1,0), gris_cab), ('GRID', (0,0), (-1,-2), 0.5, colors.black), ('GRID', (2,-1), (2,-1), 0.8, colors.black), ('PADDING', (0,0), (-1,-1), 3.8), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')]))
-            t_io = [[Paragraph("<b>INGRESOS ORDINARIOS</b>", n_cen), "", ""]]
-            for c, n in ing_ord_grupos:
-                t_io.append([Paragraph(f"<b>{c}</b>", n_cen), Paragraph(n, n_st), Paragraph(f"{fmt_eur(subgrupos_data[c]['r'])}", n_der)])
-            t_io.append(["", Paragraph("<b>TOTAL INGRESOS ORDINARIOS</b>", n_der), Paragraph(f"<b>{fmt_eur(tot_ing_ord)}</b>", n_der)])
-            tbl_io = RLTable(t_io, colWidths=(26, 178, 64))
-            tbl_io.setStyle(TableStyle([('SPAN', (0,0), (-1,0)), ('BACKGROUND', (0,0), (-1,0), gris_cab), ('GRID', (0,0), (-1,-2), 0.5, colors.black), ('GRID', (2,-1), (2,-1), 0.8, colors.black), ('PADDING', (0,0), (-1,-1), 3.8), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')]))
-            t_ino = [[Paragraph("<b>INGRESOS NO ORDINARIOS</b>", n_cen), "", ""]]
-            for c, n in ing_no_ord_grupos:
-                t_ino.append([Paragraph(f"<b>{c}</b>", n_cen), Paragraph(n, n_st), Paragraph(f"{fmt_eur(subgrupos_data[c]['r'])}", n_der)])
-            t_ino.append(["", Paragraph("<b>TOTAL INGRESOS NO ORDINARIOS</b>", n_der), Paragraph(f"<b>{fmt_eur(tot_ing_no)}</b>", n_der)])
-            tbl_ino = RLTable(t_ino, colWidths=(26, 178, 64))
-            tbl_ino.setStyle(TableStyle([('SPAN', (0,0), (-1,0)), ('BACKGROUND', (0,0), (-1,0), gris_cab), ('GRID', (0,0), (-1,-2), 0.5, colors.black), ('GRID', (2,-1), (2,-1), 0.8, colors.black), ('PADDING', (0,0), (-1,-1), 3.8), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')]))
-            col_der_stack = RLTable([[tbl_io], [Spacer(1, 14)], [tbl_ino]], colWidths=(268,))
-            col_der_stack.setStyle(TableStyle([('LEFTPADDING', (0,0), (-1,-1), 0), ('RIGHTPADDING', (0,0), (-1,-1), 0), ('TOPPADDING', (0,0), (-1,-1), 0), ('BOTTOMPADDING', (0,0), (-1,-1), 0)]))
-            t_paralelo = RLTable([[tbl_g, "", col_der_stack]], colWidths=(268, 14, 268))
-            t_paralelo.setStyle(TableStyle([('VALIGN', (0,0), (-1,-1), 'TOP'), ('LEFTPADDING', (0,0), (-1,-1), 0), ('RIGHTPADDING', (0,0), (-1,-1), 0)]))
-            story.append(t_paralelo); story.append(Spacer(1, 16))
-            t_cuadre = [
-                [Paragraph("<b>Resultado del Ejercicio anterior</b>", n_st), Paragraph(f"<b>{fmt_eur((caja_ini + banco_ini))}</b>", n_der)],
-                [Paragraph("<b>Total de ingresos</b> (ordinarios + no ordinarios)", n_st), Paragraph(f"<b>{fmt_eur(tot_ing_gen)}</b>", n_der)],
-                [Paragraph("<b>Total de gastos</b>", n_st), Paragraph(f"<b>{fmt_eur(tot_gas)}</b>", n_der)],
-                [Paragraph("<b>Resultado</b> (resultado ejercicio anterior + total ingresos - total gastos)", n_st), Paragraph(f"<b>{fmt_eur((caja_ini + banco_ini + tot_ing_gen - tot_gas))}</b>", n_der)]
-            ]
-            tc_tbl = RLTable(t_cuadre, colWidths=(460, 90))
-            tc_tbl.setStyle(TableStyle([('BOX', (0,0), (-1,-1), 1.2, colors.black), ('GRID', (1,0), (1,-1), 0.6, colors.black), ('BACKGROUND', (0,3), (-1,3), gris_suave), ('PADDING', (0,0), (-1,-1), 5)]))
-            story.append(tc_tbl)
-        else:
-            t_dg = [[Paragraph("<b>GASTOS</b>", n_cen), "", Paragraph("<b>Importe</b>", n_cen)]]
-            est_dg = list(); r_i = 1
-            for c2, nom2 in gastos_grupos:
-                t_dg.append([Paragraph(f"<b>{c2} - {nom2}</b>", n_st), "", Paragraph(f"<b>{fmt_eur(subgrupos_data[c2]['r'])}</b>", n_der)])
-                est_dg.append(('SPAN', (0, r_i), (1, r_i))); est_dg.append(('BACKGROUND', (0, r_i), (-1, r_i), gris_suave)); r_i += 1
-                for hc, hn, hv in subgrupos_data[c2]["hijos"]:
-                    t_dg.append([Paragraph(f"<b>{hc}</b>", n_cen), Paragraph(hn, n_st), Paragraph(f"{fmt_eur(hv)}", n_der)]); r_i += 1
-            t_dg.append(["", Paragraph("<b>TOTAL GASTOS</b>", n_der), Paragraph(f"<b>{fmt_eur(tot_gas)}</b>", n_der)])
-            est_dg.append(('BACKGROUND', (1, r_i), (-1, r_i), gris_cab))
-            tdg_tbl = RLTable(t_dg, colWidths=(42, 428, 80))
-            tdg_tbl.setStyle(TableStyle([('SPAN', (0,0), (1,0)), ('BACKGROUND', (0,0), (-1,0), gris_cab), ('GRID', (0,0), (-1,-1), 0.4, colors.black), ('PADDING', (0,0), (-1,-1), 2.6)] + est_dg))
-            story.append(tdg_tbl)
-            story.append(PageBreak())
-            t_di = [[Paragraph("<b>INGRESOS</b>", n_cen), "", Paragraph("<b>Importe</b>", n_cen)]]
-            est_di = list(); r_i = 1
-            for titulo_sub, lista_sub, tot_sub in [("ORDINARIOS", ing_ord_grupos, tot_ing_ord), ("NO ORDINARIOS", ing_no_ord_grupos, tot_ing_no)]:
-                for c2, nom2 in lista_sub:
-                    t_di.append([Paragraph(f"<b>{c2} - {nom2}</b>", n_st), "", Paragraph(f"<b>{fmt_eur(subgrupos_data[c2]['r'])}</b>", n_der)])
-                    est_di.append(('SPAN', (0, r_i), (1, r_i))); est_di.append(('BACKGROUND', (0, r_i), (-1, r_i), gris_suave)); r_i += 1
-                    for hc, hn, hv in subgrupos_data[c2]["hijos"]:
-                        t_di.append([Paragraph(f"<b>{hc}</b>", n_cen), Paragraph(hn, n_st), Paragraph(f"{fmt_eur(hv)}", n_der)]); r_i += 1
-                t_di.append(["", Paragraph(f"<b>TOTAL INGRESOS {titulo_sub}</b>", n_der), Paragraph(f"<b>{fmt_eur(tot_sub)}</b>", n_der)])
-                est_di.append(('BACKGROUND', (1, r_i), (-1, r_i), gris_cab)); r_i += 1
-            t_di.append(["", Paragraph("<b>TOTAL INGRESOS (ORDINARIOS + NO ORDINARIOS)</b>", n_der), Paragraph(f"<b>{fmt_eur(tot_ing_gen)}</b>", n_der)])
-            est_di.append(('BACKGROUND', (1, r_i), (-1, r_i), gris_cab))
-            tdi_tbl = RLTable(t_di, colWidths=(42, 428, 80))
-            tdi_tbl.setStyle(TableStyle([('SPAN', (0,0), (1,0)), ('BACKGROUND', (0,0), (-1,0), gris_cab), ('GRID', (0,0), (-1,-1), 0.4, colors.black), ('PADDING', (0,0), (-1,-1), 2.6)] + est_di))
-            story.append(tdi_tbl); story.append(Spacer(1, 14))
-            t_cuadre2 = [
-                [Paragraph("<b>Resultado del Ejercicio anterior</b>", n_st), Paragraph(f"<b>{fmt_eur((caja_ini + banco_ini))}</b>", n_der)],
-                [Paragraph("<b>Total de ingresos</b> (ordinarios + no ordinarios)", n_st), Paragraph(f"<b>{fmt_eur(tot_ing_gen)}</b>", n_der)],
-                [Paragraph("<b>Total de gastos</b>", n_st), Paragraph(f"<b>{fmt_eur(tot_gas)}</b>", n_der)],
-                [Paragraph("<b>Resultado</b> (resultado ejercicio anterior + total ingresos - total gastos)", n_st), Paragraph(f"<b>{fmt_eur((caja_ini + banco_ini + tot_ing_gen - tot_gas))}</b>", n_der)]
-            ]
-            tc_tbl2 = RLTable(t_cuadre2, colWidths=(460, 90))
-            tc_tbl2.setStyle(TableStyle([('BOX', (0,0), (-1,-1), 1.2, colors.black), ('GRID', (1,0), (1,-1), 0.6, colors.black), ('BACKGROUND', (0,3), (-1,3), gris_suave), ('PADDING', (0,0), (-1,-1), 5)]))
-            story.append(tc_tbl2)
+    except Exception:
+        d_leg = {}
 
-        story.append(Spacer(1, 18))
-        tf = RLTable([[Paragraph("<b>___________________________</b><br/>Vº Bº El Hermano Mayor", ParagraphStyle('F1', alignment=1, fontSize=8.5)), Paragraph("<b>___________________________</b><br/>El Mayordomo", ParagraphStyle('F2', alignment=1, fontSize=8.5)), Paragraph("<b>___________________________</b><br/>El Secretario", ParagraphStyle('F3', alignment=1, fontSize=8.5))]], colWidths=(183, 183, 183))
-        tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')]))
-        story.append(tf)
-        doc.build(story, onFirstPage=marca_agua_vertical, onLaterPages=marca_agua_vertical)
+    tot_gas = sum(subgrupos_data[c]["r"] for c, _ in gastos_grupos)
+    tot_ing_ord = sum(subgrupos_data[c]["r"] for c, _ in ing_ord_grupos)
+    tot_ing_no = sum(subgrupos_data[c]["r"] for c, _ in ing_no_ord_grupos)
+    tot_ing_gen = tot_ing_ord + tot_ing_no
+    resultado_anterior = caja_ini + banco_ini
+    anio = date.today().year
+
+    def construir_pdf_palacio(desarrollado=False):
+        from reportlab.lib.pagesizes import A4
+        b_pdf = io.BytesIO()
+        doc = SimpleDocTemplate(b_pdf, pagesize=A4, rightMargin=42, leftMargin=42,
+                                topMargin=36, bottomMargin=36)
+        ancho = A4[0] - 84  # 511 pt útiles
+        story = []
+        styles = getSampleStyleSheet()
+        gris = colors.HexColor("#D9D9D9")
+        n_st = ParagraphStyle('PalN', parent=styles['Normal'], fontName='Helvetica',
+                              fontSize=8.2, leading=10.5, spaceBefore=0, spaceAfter=0)
+        n_der = ParagraphStyle('PalND', parent=n_st, alignment=2)
+        n_cen = ParagraphStyle('PalNC', parent=n_st, alignment=1)
+        b_st = ParagraphStyle('PalB', parent=n_st, fontName='Helvetica-Bold')
+        b_der = ParagraphStyle('PalBD', parent=b_st, alignment=2)
+        b_cen = ParagraphStyle('PalBC', parent=b_st, alignment=1)
+        titulo_st = ParagraphStyle('PalTit', parent=b_st, fontSize=11, leading=14, alignment=1)
+
+        def _importe(valor, siempre=False):
+            if not siempre and abs(float(valor)) < 0.005:
+                return ""
+            return fmt_eur(valor)
+
+        def _cabecera(completa=True):
+            story.append(Paragraph(
+                "<b>Archidiócesis de Sevilla</b><br/><b>Administración General</b>",
+                ParagraphStyle('PalAdmin', parent=n_st, alignment=2, fontSize=9, leading=12)))
+            story.append(Spacer(1, 16))
+            v_cif = _esc(str(d_leg.get("leg_cif", "") or "").strip()) or "________________"
+            v_loc = _esc(str(d_leg.get("leg_loc", "") or "").strip()) or "Sevilla"
+            lineas = [
+                "<b>HERMANDAD:</b> NUESTRA SEÑORA DE LOS DESAMPARADOS",
+                "",
+                f"<b>CIF:</b> {v_cif}",
+                f"<b>Localidad:</b> {v_loc}",
+            ]
+            if completa:
+                v_par = _esc(str(d_leg.get("leg_par", "") or "").strip()) or "__________________________"
+                v_reg = _esc(str(d_leg.get("leg_reg", "") or "").strip()) or "____________"
+                if str(d_leg.get("leg_ley", "")).strip().upper() == "SI":
+                    marca_ley = "SI <b>X</b> &nbsp; NO __"
+                elif "leg_ley" in d_leg and str(d_leg.get("leg_ley", "")).strip() != "":
+                    marca_ley = "SI __ &nbsp; NO <b>X</b>"
+                else:
+                    marca_ley = "SI __ &nbsp; NO __"
+                lineas += [
+                    f"<b>Parroquia:</b> {v_par}",
+                    f"<b>Inscripción Registro Entidad Religiosa nº</b> {v_reg}",
+                    "Acogida a Ley 49/2002 entidades sin ánimo de lucro e incentivos "
+                    f"fiscales al mecenazgo {marca_ley}",
+                ]
+            for linea in lineas:
+                story.append(Paragraph(linea or "&nbsp;", ParagraphStyle(
+                    'PalCab', parent=n_st, fontSize=9, leading=13)))
+
+        def _tabla_resumen(titulo, lista_grupos, total_etiqueta, total_valor):
+            r_st = ParagraphStyle('PalRes', parent=n_st, fontSize=7.7, leading=9.5)
+            r_der = ParagraphStyle('PalResD', parent=r_st, alignment=2)
+            r_cen = ParagraphStyle('PalResC', parent=r_st, alignment=1)
+            rb_der = ParagraphStyle('PalResBD', parent=r_der, fontName='Helvetica-Bold')
+            filas = [[Paragraph(f"<b>{titulo}</b>", b_cen), "", ""]]
+            for cod, nom in lista_grupos:
+                filas.append([Paragraph(cod, r_cen), Paragraph(f"<b>{nom}</b>", r_st),
+                              Paragraph(_importe(subgrupos_data[cod]["r"], siempre=True), r_der)])
+            filas.append(["", Paragraph(f"<b>{total_etiqueta}</b>", rb_der),
+                          Paragraph(f"<b>{fmt_eur(total_valor)}</b>", rb_der)])
+            tabla = RLTable(filas, colWidths=(24, 144, 80))
+            tabla.setStyle(TableStyle([
+                ('SPAN', (0, 0), (-1, 0)),
+                ('BACKGROUND', (2, 1), (2, -1), gris),
+                ('GRID', (0, 0), (-1, -2), 0.5, colors.black),
+                ('GRID', (2, -1), (2, -1), 0.5, colors.black),
+                ('PADDING', (0, 0), (-1, -1), 3.5),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ]))
+            return tabla
+
+        def _pagina_resumen():
+            _cabecera(completa=True)
+            story.append(Spacer(1, 42))
+            story.append(Paragraph(f"<b>RESUMEN DE CUENTAS EJERCICIO {anio}</b>", titulo_st))
+            story.append(Spacer(1, 14))
+            tbl_gastos = _tabla_resumen("GASTOS", gastos_grupos, "TOTAL GASTOS", tot_gas)
+            tbl_ord = _tabla_resumen("INGRESOS ORDINARIOS", ing_ord_grupos,
+                                     "TOTAL INGRESOS ORDINARIOS", tot_ing_ord)
+            tbl_no = _tabla_resumen("INGRESOS NO ORDINARIOS", ing_no_ord_grupos,
+                                    "TOTAL INGRESOS NO ORDINARIOS", tot_ing_no)
+            col_der = RLTable([[tbl_ord], [Spacer(1, 26)], [tbl_no]], colWidths=(248,))
+            col_der.setStyle(TableStyle([
+                ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+                ('TOPPADDING', (0, 0), (-1, -1), 0), ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+            ]))
+            paralelo = RLTable([[tbl_gastos, "", col_der]], colWidths=(248, 15, 248))
+            paralelo.setStyle(TableStyle([
+                ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+                ('TOPPADDING', (0, 0), (-1, -1), 0), ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+            ]))
+            story.append(paralelo)
+            story.append(Spacer(1, 34))
+            filas_cuadre = [
+                [Paragraph("<b>Resultado del Ejercicio anterior</b>", n_st),
+                 Paragraph(fmt_eur(resultado_anterior), n_der)],
+                [Paragraph("<b>Total de ingresos</b> (ordinarios + no ordinarios)", n_st),
+                 Paragraph(fmt_eur(tot_ing_gen), n_der)],
+                [Paragraph("<b>Total de gastos</b>", n_st),
+                 Paragraph(fmt_eur(tot_gas), n_der)],
+                [Paragraph("<b>Resultado</b> (resultado ejercicio anterior + total ingresos - total gastos)", n_st),
+                 Paragraph(fmt_eur(resultado_anterior + tot_ing_gen - tot_gas), n_der)],
+            ]
+            cuadre = RLTable(filas_cuadre, colWidths=(ancho - 90, 90))
+            cuadre.setStyle(TableStyle([
+                ('BOX', (0, 0), (-1, -1), 1.1, colors.black),
+                ('BACKGROUND', (1, 1), (1, -1), gris),
+                ('GRID', (1, 0), (1, -1), 0.5, colors.black),
+                ('LEFTPADDING', (0, 0), (0, -1), 26),
+                ('PADDING', (0, 0), (-1, -1), 5),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ]))
+            story.append(cuadre)
+            if abs(sin_partida_oficial) >= 0.005:
+                story.append(Spacer(1, 10))
+                story.append(Paragraph(
+                    f"Nota: hay {fmt_eur(sin_partida_oficial)} en movimientos sin partida "
+                    "oficial de Palacio que no están incluidos en este resumen.",
+                    ParagraphStyle('PalNota', parent=n_st, fontSize=7.5, leading=10)))
+
+        def _tabla_desglose(tipo, bloques):
+            """bloques: [(lista_grupos, etiqueta_total, valor_total), ...]"""
+            d_st = ParagraphStyle('PalDes', parent=n_st, fontSize=7.4, leading=8.7)
+            d_der = ParagraphStyle('PalDesD', parent=d_st, alignment=2)
+            d_cen = ParagraphStyle('PalDesC', parent=d_st, alignment=1)
+            db_st = ParagraphStyle('PalDesB', parent=d_st, fontName='Helvetica-Bold')
+            db_der = ParagraphStyle('PalDesBD', parent=d_der, fontName='Helvetica-Bold')
+            db_cen = ParagraphStyle('PalDesBC', parent=d_cen, fontName='Helvetica-Bold')
+            filas = [[Paragraph(f"<b>{'GASTOS' if tipo == 'Gasto' else 'INGRESOS'}</b>", db_cen),
+                      "", Paragraph("<b>Importe</b>", db_cen), ""]]
+            estilo = [
+                ('SPAN', (0, 0), (1, 0)), ('SPAN', (2, 0), (3, 0)),
+                ('BACKGROUND', (0, 0), (-1, 0), gris),
+                ('GRID', (0, 0), (-1, -1), 0.4, colors.black),
+                ('TOPPADDING', (0, 0), (-1, -1), 1.0),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 1.0),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ]
+            fila_actual = 1
+            for lista_grupos, etiqueta_total, valor_total in bloques:
+                for grupo, _nom in lista_grupos:
+                    filas.append([Paragraph(f"<b>{titulos_desglose[grupo]}</b>", db_st),
+                                  "", "", ""])
+                    estilo.append(('SPAN', (0, fila_actual), (-1, fila_actual)))
+                    fila_actual += 1
+                    hijos = subgrupos_data[grupo]["hijos"]
+                    primera = fila_actual
+                    for i, (cod, nom, real_v, _pres_v) in enumerate(hijos):
+                        total_grupo = (Paragraph(
+                            f"<b>{_importe(subgrupos_data[grupo]['r'])}</b>", db_der)
+                            if i == 0 else "")
+                        filas.append([Paragraph(f"<b>{cod}</b>", d_cen),
+                                      Paragraph(_esc(nom), d_st),
+                                      Paragraph(_importe(real_v), d_der),
+                                      total_grupo])
+                        fila_actual += 1
+                    if hijos:
+                        estilo.append(('SPAN', (3, primera), (3, fila_actual - 1)))
+                        estilo.append(('BACKGROUND', (3, primera), (3, fila_actual - 1), gris))
+                filas.append([Paragraph(f"<b>{etiqueta_total}</b>", db_cen), "",
+                              Paragraph(f"<b>{fmt_eur(valor_total)}</b>", db_der), ""])
+                estilo.append(('SPAN', (0, fila_actual), (1, fila_actual)))
+                estilo.append(('SPAN', (2, fila_actual), (3, fila_actual)))
+                estilo.append(('BACKGROUND', (0, fila_actual), (-1, fila_actual), gris))
+                fila_actual += 1
+            tabla = RLTable(filas, colWidths=(38, ancho - 38 - 144, 72, 72))
+            tabla.setStyle(TableStyle(estilo))
+            return tabla
+
+        def _pagina_estado_financiero():
+            story.append(Spacer(1, 30))
+            filas = [[Paragraph(f"<b>ESTADO FINANCIERO AL 31 DE DICIEMBRE {anio}</b>", b_cen),
+                      "", "", ""]]
+            izquierda = [
+                ("Saldo en Caja", fmt_eur(saldo_caja)),
+                ("Saldo en Banco", fmt_eur(saldo_banco)),
+                ("Depósitos e IPF", ""),
+                ("Inversiones en Fondos Públicos (nominal)", ""),
+                ("Inversiones en Bolsa de Valores", ""),
+                ("Cuentas pendientes de cobrar", _importe(pendiente_cobrar)),
+                ("Préstamos concedidos", ""),
+            ]
+            derecha = [
+                ("Préstamos recibidos", ""),
+                ("Cuentas Pendientes de pagar", _importe(pendiente_pagar)),
+                ("Deuda con Seguridad Social", ""),
+                ("Deuda con la Agencia Tributaria", ""),
+                ("Deuda con otras entidades públicas", ""),
+                ("", ""), ("", ""),
+            ]
+            for (etq_izq, val_izq), (etq_der, val_der) in zip(izquierda, derecha):
+                filas.append([Paragraph(etq_izq, n_st), Paragraph(val_izq, n_der),
+                              Paragraph(etq_der, n_st), Paragraph(val_der, n_der)])
+            tabla = RLTable(filas, colWidths=(185, 80, 166, 80))
+            tabla.setStyle(TableStyle([
+                ('SPAN', (0, 0), (-1, 0)),
+                ('BOX', (0, 0), (-1, -1), 0.7, colors.black),
+                ('GRID', (1, 1), (1, -1), 0.5, colors.black),
+                ('GRID', (3, 1), (3, -3), 0.5, colors.black),
+                ('LINEBELOW', (0, 0), (-1, 0), 0.7, colors.black),
+                ('PADDING', (0, 0), (-1, -1), 4),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ]))
+            story.append(tabla)
+            story.append(Spacer(1, 110))
+            firmas = RLTable(
+                [[Paragraph("Mayordomo", n_cen), Paragraph("Hermano Mayor", n_cen)],
+                 [Paragraph("Fdo: ______________________", n_cen),
+                  Paragraph("Fdo: ______________________", n_cen)]],
+                colWidths=(ancho / 2, ancho / 2), rowHeights=(90, 18))
+            firmas.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+            story.append(firmas)
+            story.append(Spacer(1, 70))
+            story.append(Paragraph("Sello de la Hermandad", n_cen))
+            story.append(Spacer(1, 80))
+            v_loc = _esc(str(d_leg.get("leg_loc", "") or "").strip()) or "Sevilla"
+            story.append(Paragraph(
+                f"<b>En</b> {v_loc} <b>, el</b> ______ <b>de</b> __________________ "
+                "<b>de</b> __________ <b>.</b>",
+                ParagraphStyle('PalFecha', parent=n_st, fontSize=10, leading=14)))
+            story.append(Spacer(1, 110))
+            story.append(Paragraph(
+                "<b>Delegado Episcopal Asuntos Jurídicos HH y CC</b><br/>"
+                "<b>Protectorado Canónico de la Archidiócesis de Sevilla</b>",
+                ParagraphStyle('PalDeleg', parent=b_st, alignment=1, fontSize=9, leading=13)))
+
+        def _tabla_anexo(titulo, columnas, anchos):
+            story.append(Spacer(1, 22))
+            filas = [[Paragraph(f"<b>{titulo}</b>", b_cen)] + [""] * (len(columnas) - 1),
+                     [Paragraph(f"<b>{col}</b>", b_cen) for col in columnas]]
+            filas += [[""] * len(columnas) for _ in range(4)]
+            tabla = RLTable(filas, colWidths=anchos, rowHeights=[None, None] + [16] * 4)
+            tabla.setStyle(TableStyle([
+                ('SPAN', (0, 0), (-1, 0)),
+                ('BACKGROUND', (0, 0), (-1, 1), gris),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.black),
+                ('PADDING', (0, 0), (-1, -1), 3),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ]))
+            story.append(tabla)
+
+        def _pagina_anexo():
+            _cabecera(completa=False)
+            story.append(Spacer(1, 18))
+            barra = RLTable([[Paragraph("<b>ANEXO I</b>", b_cen)]], colWidths=(ancho,))
+            barra.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, -1), gris),
+                ('PADDING', (0, 0), (-1, -1), 6),
+            ]))
+            story.append(barra)
+            _tabla_anexo("(NH1) Subsidio del Sacerdote (Estipendio)",
+                         ["NOMBRE Y APELLIDOS", "CARGO", "TOTAL ANUAL"],
+                         [215, 191, 105])
+            _tabla_anexo("VENTA DE BIENES PATRIMONIALES",
+                         ["TIPO DE BIEN", "FECHA VENTA", "PRECIO TOTAL"],
+                         [215, 191, 105])
+            _tabla_anexo("COMPRA DE BIENES PATRIMONIALES",
+                         ["TIPO DE BIEN", "FECHA COMPRA",
+                          "SOLICITADO PRESTAMO PARA LA COMPRA ( SI / NO)", "PRECIO TOTAL"],
+                         [185, 130, 101, 95])
+            _tabla_anexo("PRESTAMOS RECIBIDOS",
+                         ["ENTIDAD FINANCIERA", "FECHA", "TOTAL DEL PRESTAMO",
+                          "PENDIENTE DE AMORTIZAR PRESTAMO"],
+                         [185, 110, 108, 108])
+
+        _pagina_resumen()
+        if desarrollado:
+            story.append(PageBreak())
+            story.append(_tabla_desglose(
+                "Gasto", [(gastos_grupos, "TOTAL GASTOS", tot_gas)]))
+            story.append(PageBreak())
+            story.append(Spacer(1, 30))
+            story.append(_tabla_desglose("Ingreso", [
+                (ing_ord_grupos, "TOTAL INGRESOS ORDINARIOS", tot_ing_ord),
+                (ing_no_ord_grupos, "TOTAL INGRESOS NO ORDINARIOS", tot_ing_no),
+                ([], "TOTAL INGRESOS", tot_ing_gen),
+            ]))
+            story.append(PageBreak())
+            _pagina_estado_financiero()
+            story.append(PageBreak())
+            _pagina_anexo()
+        # Sin marca de agua ni escudo: es el impreso oficial de la Archidiócesis.
+        doc.build(story)
         b_pdf.seek(0)
         return b_pdf.getvalue()
 
