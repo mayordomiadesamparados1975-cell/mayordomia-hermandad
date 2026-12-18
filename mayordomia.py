@@ -1870,7 +1870,7 @@ with p_pre:
         st.download_button(label="👑 IMPRIMIR INFORME PRESUPUESTARIO GLOBAL (CABILDO GENERAL - PDF)", data=generar_pdf_presupuesto_global(tablas_tot["Ingreso"], tablas_tot["Gasto"]), file_name="Informe_Presupuestario_Global_Cabildo.pdf", mime="application/pdf", use_container_width=True)
         st.markdown("---")
         with st.expander("⛪ Impreso oficial de rendición de cuentas (Archidiócesis de Sevilla)", expanded=False):
-            st.caption("Reproduce el impreso oficial de Administración General: resumen, desglose de gastos e ingresos, estado financiero a 31 de diciembre y Anexo I, sin escudo ni marca de agua de la hermandad. El Anexo I sale en blanco para rellenarlo a mano (subsidio del sacerdote, compra/venta de bienes patrimoniales y préstamos). Los datos de cabecera se toman de Configuración > Datos Legales y Canónicos.")
+            st.caption("Reproduce el impreso oficial de Administración General: resumen, desglose de gastos e ingresos, estado financiero a 31 de diciembre y Anexo I, con el logotipo de la Archidiócesis arriba a la derecha y sin escudo ni marca de agua de la hermandad. El Anexo I sale en blanco para rellenarlo a mano (subsidio del sacerdote, compra/venta de bienes patrimoniales y préstamos). Los datos de cabecera se toman de Configuración > Datos Legales y Canónicos.")
             df_r3, df_d8, excel_arz, pdf_arz_agrupado, pdf_arz_desarrollado = generar_informe_arzobispado(df_global, dict_pres)
             cp_arz1, cp_arz2, cp_arz3 = st.columns(3)
             with cp_arz1:

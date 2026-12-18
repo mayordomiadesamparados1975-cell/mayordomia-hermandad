@@ -78,6 +78,153 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 from db_turso import leer_tabla_turso, obtener_partidas
 
+# Logotipo de la Archidiócesis de Sevilla con «Administración General» debajo,
+# extraído del propio impreso oficial de rendición de cuentas (pág. 1),
+# reducido a 320 px para que el código no se hinche.
+_LOGO_ARCHIDIOCESIS_B64 = (
+    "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"
+)
+
+def _logo_archidiocesis(ancho=66):
+    """Logotipo oficial para la esquina superior derecha del impreso."""
+    import base64 as _b64
+    datos = io.BytesIO(_b64.b64decode(_LOGO_ARCHIDIOCESIS_B64))
+    img = RLImage(datos, width=ancho, height=ancho * 287 / 320)
+    img.hAlign = 'RIGHT'
+    return img
+
 def marca_agua_vertical(canvas, doc):
     if os.path.exists("escudo.png"):
         canvas.saveState(); canvas.setFillAlpha(0.08); canvas.setStrokeAlpha(0.08)
@@ -255,7 +402,8 @@ def generar_informe_arzobispado(df_global, dict_pres):
 
     Reproduce el impreso de Administración General (resumen, desglose de
     gastos, desglose de ingresos, estado financiero a 31 de diciembre y
-    Anexo I), sin escudo ni marca de agua de la hermandad. Los documentos
+    Anexo I), con el logotipo de la Archidiócesis arriba a la derecha
+    y sin escudo ni marca de agua de la hermandad. Los documentos
     internos (cabildo, libro diario, recibos) no se tocan.
     Devuelve (resumen, desglose, excel, pdf_resumen, pdf_completo).
     """
@@ -549,10 +697,10 @@ def generar_informe_arzobispado(df_global, dict_pres):
             return fmt_eur(valor)
 
         def _cabecera(completa=True):
-            story.append(Paragraph(
-                "<b>Archidiócesis de Sevilla</b><br/><b>Administración General</b>",
-                ParagraphStyle('PalAdmin', parent=n_st, alignment=2, fontSize=9, leading=12)))
-            story.append(Spacer(1, 16))
+            # Logotipo de la Archidiócesis arriba a la derecha, igual que en
+            # el impreso oficial (con «Administración General» debajo).
+            story.append(_logo_archidiocesis())
+            story.append(Spacer(1, 8))
             v_cif = _esc(str(d_leg.get("leg_cif", "") or "").strip()) or "________________"
             v_loc = _esc(str(d_leg.get("leg_loc", "") or "").strip()) or "Sevilla"
             lineas = [
@@ -813,7 +961,8 @@ def generar_informe_arzobispado(df_global, dict_pres):
             _pagina_estado_financiero()
             story.append(PageBreak())
             _pagina_anexo()
-        # Sin marca de agua ni escudo: es el impreso oficial de la Archidiócesis.
+        # Sin marca de agua ni escudo de la hermandad: es el impreso oficial
+        # de la Archidiócesis, con su logotipo en la cabecera.
         doc.build(story)
         b_pdf.seek(0)
         return b_pdf.getvalue()
