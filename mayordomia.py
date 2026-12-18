@@ -29,6 +29,9 @@ def fmt_tabla_eur(df):
     for col in out.columns:
         if "€" in str(col) or str(col).lower() in ("importe", "presupuestado", "ejecutado", "diferencia"):
             out[col] = out[col].apply(fmt_eur)
+        elif "fecha" in str(col).lower() or "vencimiento" in str(col).lower():
+            # En pantalla siempre día/mes/año (con hora si la trae).
+            out[col] = out[col].apply(_fecha_hora_es)
     return out
 
 def generar_excel(df, agrupar=False):
@@ -43,6 +46,10 @@ def generar_excel(df, agrupar=False):
     datos = datos.drop(columns=[c for c in datos.columns if str(c).startswith("_")], errors="ignore")
     if agrupar and "Partida" in datos.columns:
         datos = datos.sort_values(by=["Partida", "Fecha"] if "Fecha" in datos.columns else ["Partida"])
+    # En el Excel todas las fechas en formato español día/mes/año.
+    for _col_f in datos.columns:
+        if "fecha" in str(_col_f).lower() or "vencimiento" in str(_col_f).lower():
+            datos[_col_f] = datos[_col_f].apply(_fecha_hora_es)
     if {"Tipo", "Importe (€)"}.issubset(datos.columns):
         # Gasto/Ingreso del Excel = lo liquidado (lo que mueve saldos y cuadra
         # con los totales de la app). El total y lo que falta quedan en las
@@ -133,6 +140,35 @@ def _fecha_es(fecha):
         return datetime.strptime(txt, "%Y-%m-%d").strftime("%d/%m/%Y")
     except Exception:
         return txt
+
+def _fecha_hora_es(fecha):
+    """Fecha guardada como DD/MM/AAAA, conservando la hora si la trae."""
+    txt = str(fecha or "").strip()
+    if not txt or txt.lower() in ("nan", "none", "nat"):
+        return "" if txt.lower() in ("nan", "none", "nat") else txt
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d",
+                "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y"):
+        try:
+            dt = datetime.strptime(txt, fmt)
+            return dt.strftime("%d/%m/%Y %H:%M" if "%H" in fmt else "%d/%m/%Y")
+        except Exception:
+            pass
+    # Fecha de Excel/pandas tipo 2026-12-21 00:00:00 ya cubierta; si no, tal cual.
+    return txt
+
+def _fecha_obj(fecha):
+    """date desde la fecha guardada (para los desplegables); hoy si no vale."""
+    iso = _fecha_iso(fecha)
+    try:
+        return datetime.strptime(iso, "%Y-%m-%d").date()
+    except Exception:
+        return ahora_madrid().date()
+
+def _hora_guardada(fecha, defecto="12:00"):
+    """Hora HH:MM que traía la fecha guardada, para no perderla al editar."""
+    txt = str(fecha or "").strip()
+    m_h = _re_palacio.search(r"(\d{2}:\d{2})", txt)
+    return m_h.group(1) if m_h else defecto
 
 def _fecha_iso(fecha):
     """Fecha en AAAA-MM-DD desde AAAA-MM-DD o DD/MM/AAAA; '' si no vale."""
@@ -652,7 +688,7 @@ def dibujar_restos_sin_apunte(restos, prefijo):
 
 def nombre_archivo_seguro(nombre_original):
     limpio = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(nombre_original).replace("\\", "/").split("/")[-1])
-    return f"{ahora_madrid().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}_{limpio}"
+    return f"{ahora_madrid().strftime('%d-%m-%Y_%H%M%S')}_{uuid.uuid4().hex[:8]}_{limpio}"
 
 st.set_page_config(page_title="Hermandad de Ntra. Sra. de los Desamparados", page_icon="escudo.png", layout="wide")
 ESCUDO_COLOR_B64 = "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"
@@ -712,8 +748,8 @@ def mostrar_panel_respaldos(df_global):
     if es_solo_lectura:
         st.caption("La copia integral y la restauración solo están disponibles para Mayordomía.")
     else:
-        st.download_button(label="📦 DESCARGAR BACKUP INTEGRAL (.ZIP CON TICKETS)", data=generar_backup_zip(), on_click=lambda: ejecutar_turso_http("INSERT OR REPLACE INTO config_sistema (clave, valor) VALUES ('ultima_copia_integral', ?)", (ahora_madrid().strftime("%Y-%m-%d"),)), file_name=f"Backup_Integral_Desamparados_{ahora_madrid().strftime('%Y%m%d_%H%M')}.zip", mime="application/zip", use_container_width=True)
-    st.download_button(label="📊 Exportar Solo Movimientos (.XLSX)", data=generar_excel(df_global), file_name=f"Movimientos_Mayordomia_{ahora_madrid().strftime('%Y%m%d')}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
+        st.download_button(label="📦 DESCARGAR BACKUP INTEGRAL (.ZIP CON TICKETS)", data=generar_backup_zip(), on_click=lambda: ejecutar_turso_http("INSERT OR REPLACE INTO config_sistema (clave, valor) VALUES ('ultima_copia_integral', ?)", (ahora_madrid().strftime("%Y-%m-%d"),)), file_name=f"Backup_Integral_Desamparados_{ahora_madrid().strftime('%d-%m-%Y_%H%M')}.zip", mime="application/zip", use_container_width=True)
+    st.download_button(label="📊 Exportar Solo Movimientos (.XLSX)", data=generar_excel(df_global), file_name=f"Movimientos_Mayordomia_{ahora_madrid().strftime('%d-%m-%Y')}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
     with st.expander("⏪ Restaurar Base de Datos desde Backup (.ZIP)", expanded=False):
         st.warning("⚠️ Atención: Al restaurar un archivo .ZIP se reemplazarán todos los datos actuales por los de la copia.")
         zip_subido = st.file_uploader("Selecciona el archivo Backup_Integral (.zip):", type=["zip"], key="up_zip_restore", disabled=es_solo_lectura)
@@ -735,7 +771,7 @@ def mostrar_panel_respaldos(df_global):
             for _, rp in df_pap.iterrows():
                 pid_b = rp.get("id")
                 with st.container(border=True):
-                    st.markdown(f"**#{pid_b}** | {html.escape(str(rp.get('partida')))} — {html.escape(str(rp.get('concepto')))} (**{fmt_eur(float(rp.get('importe')))}**)<br/><small style='color:gray;'>{html.escape(str(rp.get('fecha')))} | {html.escape(str(rp.get('origen_destino')))}</small>", unsafe_allow_html=True)
+                    st.markdown(f"**#{pid_b}** | {html.escape(str(rp.get('partida')))} — {html.escape(str(rp.get('concepto')))} (**{fmt_eur(float(rp.get('importe')))}**)<br/><small style='color:gray;'>{html.escape(_fecha_hora_es(rp.get('fecha')))} | {html.escape(str(rp.get('origen_destino')))}</small>", unsafe_allow_html=True)
                     b_res, b_del = st.columns(2)
                     if b_res.button("♻️ Restaurar", key=f"rest_{pid_b}", use_container_width=True, disabled=es_solo_lectura):
                         restaurar_registro(pid_b); registrar_auditoria(quien_opera, "RESTAURAR ASIENTO", f"Restaurado asiento #{pid_b} desde papelera"); st.rerun()
@@ -806,7 +842,7 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
             txt_prov = f" <span style='color:#800020; font-weight:bold;'>[{html.escape(r_prov)}]</span>" if r_prov else ""
             txt_fac = f" <span style='color:#4b5563; font-size:11.5px; background:#f3f4f6; padding:1px 5px; border-radius:3px;'>Doc: {html.escape(r_fac)}</span>" if r_fac else ""
             txt_obs = f"<br/><small style='color:#4b5563;'>Observaciones: {html.escape(r_obs)}</small>" if r_obs else ""
-            cb.markdown(f"**{html.escape(str(r_par))}**{txt_prov}{txt_fac} - {html.escape(str(r_con))}{txt_p}{txt_obs}{txt_fechas}<br/><small style='color:gray;'>{html.escape(str(r_fec))} | {html.escape(str(r_pag))} ({html.escape(str(r_cue))})</small>", unsafe_allow_html=True)
+            cb.markdown(f"**{html.escape(str(r_par))}**{txt_prov}{txt_fac} - {html.escape(str(r_con))}{txt_p}{txt_obs}{txt_fechas}<br/><small style='color:gray;'>{html.escape(_fecha_hora_es(r_fec))} | {html.escape(str(r_pag))} ({html.escape(str(r_cue))})</small>", unsafe_allow_html=True)
             c_val = "green" if r_tipo == 'Ingreso' else "red"
             _desglose_txt = f"<br/><small style='color:#4b5563;'>{'cobrado' if r_tipo == 'Ingreso' else 'pagado'} {fmt_eur(r_liq)} · falta {fmt_eur(r_falta)}</small>" if r_falta > 0 else ""
             cc.markdown(f"<h4 style='color:{c_val}; margin:0;'>{fmt_eur(r_imp)}</h4>{_desglose_txt}", unsafe_allow_html=True)
@@ -889,7 +925,7 @@ def dibujar_tabla_traspasos(df_t):
         with st.container(border=True):
             cx, cy, cz = st.columns((1.2, 5.8, 3.0))
             cx.markdown(f"**🔄 #{t_id}**")
-            cy.markdown(f"**Traspaso de Fondos:** {html.escape(str(t_con))}<br/><small style='color:gray;'>{html.escape(str(t_fec))} | Origen: <b>{html.escape(str(t_ori))}</b> &rarr; Destino: <b>{html.escape(str(t_des))}</b></small>", unsafe_allow_html=True)
+            cy.markdown(f"**Traspaso de Fondos:** {html.escape(str(t_con))}<br/><small style='color:gray;'>{html.escape(_fecha_hora_es(t_fec))} | Origen: <b>{html.escape(str(t_ori))}</b> &rarr; Destino: <b>{html.escape(str(t_des))}</b></small>", unsafe_allow_html=True)
             cz.markdown(f"<h4 style='color:#b45309; margin:0; text-align:right;'>{fmt_eur(t_imp)}</h4>", unsafe_allow_html=True)
 
     st.markdown("---")
@@ -900,7 +936,8 @@ def dibujar_tabla_traspasos(df_t):
         if not df_t_sel.empty:
             rt = df_t_sel.iloc[0]
             ct1, ct2 = st.columns(2)
-            ed_t_fec = ct1.text_input("Fecha:", value=str(rt.get('fecha')), key=f"et_fec_{id_t_ed}")
+            ed_t_fec_d = ct1.date_input("Fecha:", value=_fecha_obj(rt.get('fecha')), key=f"et_fec_{id_t_ed}", format="DD/MM/YYYY")
+            ed_t_fec = f"{ed_t_fec_d.isoformat()} {_hora_guardada(rt.get('fecha'))}"
             ed_t_ori = ct1.selectbox("Origen (Sale de):", ["Caja", "Banco"], index=0 if rt.get('origen') == "Caja" else 1, key=f"et_ori_{id_t_ed}")
             ed_t_des = "Banco" if ed_t_ori == "Caja" else "Caja"
             ct1.markdown(f"➡️ **Destino (Entra en):** `{ed_t_des}`")
@@ -1143,7 +1180,7 @@ if modo_movil:
             col_ic = "🟢" if r_m.get('Tipo') == 'Ingreso' else "🔴"
             _falta_m = float(r_m.get('Falta (€)') or 0) if 'Falta (€)' in r_m else 0.0
             _nota_m = f" · ⏳ falta {fmt_eur(_falta_m)}" if _falta_m > 0 else ""
-            st.markdown(f"{col_ic} **{fmt_eur(r_m.get('Importe (€)'))}**{_nota_m} — {html.escape(str(r_m.get('Partida')))} ({html.escape(str(r_m.get('Concepto')))}) <br/><small style='color:gray;'>{html.escape(str(r_m.get('Fecha')))} | {html.escape(str(r_m.get('Cuenta')))}</small>", unsafe_allow_html=True)
+            st.markdown(f"{col_ic} **{fmt_eur(r_m.get('Importe (€)'))}**{_nota_m} — {html.escape(str(r_m.get('Partida')))} ({html.escape(str(r_m.get('Concepto')))}) <br/><small style='color:gray;'>{html.escape(_fecha_hora_es(r_m.get('Fecha')))} | {html.escape(str(r_m.get('Cuenta')))}</small>", unsafe_allow_html=True)
     st.stop()
 
 es_solo_lectura = st.session_state.get("solo_lectura", True)
@@ -1175,7 +1212,7 @@ if not es_solo_lectura:
     if _dias_copia >= 30:
         st.warning("🛡️ Hace más de 30 días de la última copia integral registrada. Descárgala en Configuración y Respaldos y guárdala fuera de la app.")
     else:
-        st.caption(f"🛡️ Última copia integral registrada: {_ult_copia}")
+        st.caption(f"🛡️ Última copia integral registrada: {_fecha_es(_ult_copia)}")
 st.caption(f"👤 Sesión iniciada como: **{quien_opera}** ({'Solo Lectura' if es_solo_lectura else 'Control Total Mayordomía'})")
 st.markdown("---")
 # --- FIN DE LA CABECERA ---
@@ -1191,7 +1228,7 @@ def procesar_panel_remesas(archivo_excel):
     if not columnas.issubset(df_r.columns):
         st.error("Faltan columnas obligatorias. La remesa debe tener: Referencia, Hermano, Importe, Vencimiento y Estado.")
         return
-    st.dataframe(df_r, use_container_width=True, hide_index=True)
+    st.dataframe(fmt_tabla_eur(df_r), use_container_width=True, hide_index=True)
     partida_remesa = st.selectbox("Partida para las cuotas de la remesa:", obtener_partidas("Ingreso"), key="partida_remesa")
     referencias_existentes = set()
     if not df_global.empty and "Nº Factura" in df_global.columns:
@@ -1208,7 +1245,9 @@ def procesar_panel_remesas(archivo_excel):
         hermano = str(fila.get("Hermano", "")).strip()
         try:
             importe_r = float(str(fila.get("Importe", 0)).replace(",", "."))
-            fecha_r = pd.to_datetime(fila.get("Vencimiento")).strftime("%Y-%m-%d 12:00")
+            _venc = fila.get("Vencimiento")
+            _venc_iso = _fecha_iso(_venc) or pd.to_datetime(_venc, dayfirst=True).strftime("%Y-%m-%d")
+            fecha_r = f"{_venc_iso} 12:00"
         except Exception:
             errores.append(n_fila)
             continue
@@ -1408,7 +1447,7 @@ with p_reg:
     with st.expander("🏦 Importar Remesa de Cuotas desde Excel del Banco (.xlsx / .xls)", expanded=False):
         st.caption("Sube el archivo Excel exportado por tu banco para registrar automáticamente cada hermano junto con su cuota abonada en la cuenta Banco.")
         df_plantilla = pd.DataFrame([
-            {"Referencia": "REM-2026-001", "Hermano": "Manuel García López", "IBAN": "ES0000000000000000000000", "Importe": 35.00, "Vencimiento": "2026-11-05", "Estado": "Pagado"}
+            {"Referencia": "REM-2026-001", "Hermano": "Manuel García López", "IBAN": "ES0000000000000000000000", "Importe": 35.00, "Vencimiento": "05/11/2026", "Estado": "Pagado"}
         ])
         st.download_button(label="📥 Descargar Plantilla Excel de Ejemplo (.xlsx)", data=generar_excel(df_plantilla), file_name="Plantilla_Remesa_Ejemplo.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         archivo_excel = st.file_uploader("Seleccionar archivo Excel de remesa bancaria:", type=["xlsx", "xls"], key="up_remesa_banco", disabled=es_solo_lectura)
@@ -1447,7 +1486,7 @@ with p_reg:
         st.caption("Descarga la plantilla, rellena en Excel los apuntes anotados a mano en Mayordomía y súbelos todos de golpe.")
         
         df_plantilla_borrador = pd.DataFrame([{
-            "Fecha (AAAA-MM-DD)": ahora_madrid().strftime("%Y-%m-%d"),
+            "Fecha (DD/MM/AAAA)": ahora_madrid().strftime("%d/%m/%Y"),
             "Tipo (Ingreso/Gasto)": "Ingreso",
             "Cuenta (Caja/Banco)": "Caja",
             "Partida": "DH1 - Cuota de Hermanos",
@@ -1472,7 +1511,7 @@ with p_reg:
         if excel_borrador is not None:
             try:
                 df_b = pd.read_excel(excel_borrador).dropna(how="all")
-                st.dataframe(df_b, use_container_width=True, hide_index=True)
+                st.dataframe(fmt_tabla_eur(df_b), use_container_width=True, hide_index=True)
                 if st.button(f"🚀 Volcar {len(df_b)} apuntes del borrador a la Contabilidad", use_container_width=True, key="btn_volcar_borrador", disabled=es_solo_lectura):
                     if comprobar_bloqueo_concurrencia(quien_opera):
                         st.warning("Otro usuario está operando en este momento. Espera unos segundos.")
@@ -1520,7 +1559,8 @@ with p_reg:
                             imp_val = float(str(fila.get("Importe", 0)).replace(",", "."))
                             if imp_val <= 0:
                                 continue
-                            f_str = str(fila.get("Fecha (AAAA-MM-DD)", ahora_madrid().strftime("%Y-%m-%d")))[:10] + " 12:00"
+                            _f_borr = fila.get("Fecha (DD/MM/AAAA)", fila.get("Fecha (AAAA-MM-DD)", ""))
+                            f_str = (_fecha_iso(_f_borr) or ahora_madrid().strftime("%Y-%m-%d")) + " 12:00"
                             t_val = str(fila.get("Tipo (Ingreso/Gasto)", "Ingreso")).strip().capitalize()
                             c_val = str(fila.get("Cuenta (Caja/Banco)", "Caja")).strip().capitalize()
                             p_val = str(fila.get("Partida", "DH1 - Cuota de Hermanos")).strip()
@@ -1557,7 +1597,7 @@ with p_fil:
         with cf1: f_cuenta = st.selectbox("Cuenta:", ["Todas", "Caja", "Banco"], key="f_cuenta"); f_tipo = st.selectbox("Tipo:", ["Todos", "Ingreso", "Gasto"], key="f_tipo")
         with cf2: f_pago = st.selectbox("Forma Pago:", ["Todas", "Efectivo", "Tarjeta / TPV Físico", "Domiciliación Bancaria", "Transferencia Bancaria", "Cargo / Comisión Bancaria"], key="f_pago")
         with cf3:
-            try: r_fechas = st.date_input("Rango Fechas:", value=(date.today().replace(month=1, day=1), date.today()), key="f_fechas")
+            try: r_fechas = st.date_input("Rango Fechas:", value=(date.today().replace(month=1, day=1), date.today()), key="f_fechas", format="DD/MM/YYYY")
             except: r_fechas = date.today()
         col_f1, col_f2 = st.columns(2)
         with col_f1:
@@ -1586,7 +1626,8 @@ with p_fil:
             if not df_buscado.empty:
                 r_edit = df_buscado.iloc[0]
                 c_ed1, c_ed2 = st.columns(2)
-                ed_fec = c_ed1.text_input("Fecha:", value=str(r_edit.get('Fecha')), key=f"cef_fec_{id_a_editar}")
+                ed_fec_d = c_ed1.date_input("Fecha:", value=_fecha_obj(r_edit.get('Fecha')), key=f"cef_fec_{id_a_editar}", format="DD/MM/YYYY")
+                ed_fec = f"{ed_fec_d.isoformat()} {_hora_guardada(r_edit.get('Fecha'))}"
                 ed_cue = c_ed1.selectbox("Cuenta:", ["Caja", "Banco"], index=0 if r_edit.get('Cuenta')=="Caja" else 1, key=f"cef_cue_{id_a_editar}")
                 p_t_op = obtener_partidas("Ingreso") if r_edit.get('Tipo') == "Ingreso" else obtener_partidas("Gasto")
                 idx_p_op = p_t_op.index(r_edit.get('Partida')) if r_edit.get('Partida') in p_t_op else 0
@@ -1622,8 +1663,8 @@ with p_fil:
                 ed_f1 = ed_f2 = ""
                 if not _ed_es_resto_antiguo and (_ed_nota or _ed_falta0 > 0 or _ed_f1_0 or _ed_f2_0):
                     _cf1, _cf2 = c_ed2.columns(2)
-                    ed_f1 = _cf1.text_input("Fecha 1er pago/cobro (AAAA-MM-DD):", value=_ed_f1_0, key=f"cef_f1_{id_a_editar}")
-                    ed_f2 = _cf2.text_input("Fecha último pago/cobro (AAAA-MM-DD):", value=_ed_f2_0, key=f"cef_f2_{id_a_editar}")
+                    ed_f1 = _cf1.date_input("Fecha 1er pago/cobro:", value=_fecha_obj(_ed_f1_0) if _ed_f1_0 else ahora_madrid().date(), key=f"cef_f1_{id_a_editar}", format="DD/MM/YYYY").isoformat() if _ed_f1_0 else ""
+                    ed_f2 = _cf2.date_input("Fecha último pago/cobro:", value=_fecha_obj(_ed_f2_0) if _ed_f2_0 else ahora_madrid().date(), key=f"cef_f2_{id_a_editar}", format="DD/MM/YYYY").isoformat() if _ed_f2_0 else ""
                     if _ed_pagos0:
                         c_ed2.caption("Pagos de este asiento: " + texto_pagos(str(r_edit.get('Tipo', '') or ''), _ed_pagos0) + ". Si cambias lo pagado/cobrado, la diferencia se ajusta en el último pago sin perder los anteriores.")
                     else:
@@ -2105,7 +2146,7 @@ with p_con:
         with st.expander("🛡️ Registro de Auditoría y Trazabilidad (Control Fiscal)", expanded=False):
             df_aud = leer_tabla_turso("SELECT fecha_hora AS 'Fecha y Hora', usuario AS 'Cargo', accion AS 'Acción', detalle AS 'Detalle' FROM auditoria ORDER BY id DESC LIMIT 100")
             if not df_aud.empty:
-                st.dataframe(df_aud, use_container_width=True, hide_index=True)
+                st.dataframe(fmt_tabla_eur(df_aud), use_container_width=True, hide_index=True)
             else:
                 st.info("Aún no hay eventos registrados en la auditoría.")
 
@@ -2176,7 +2217,7 @@ with p_con:
                         for _, ft in df_th.iterrows():
                             with st.container(border=True):
                                 ct1, ct2, ct3, ct4 = st.columns([1.2, 2.5, 4, 1.5])
-                                ct1.markdown(f"**#{ft.get('id', '')}** · `{str(ft.get('fecha', ''))[:10]}`")
+                                ct1.markdown(f"**#{ft.get('id', '')}** · `{_fecha_hora_es(ft.get('fecha', ''))}`")
                                 ct2.markdown(f"**{ft.get('origen', '')}** ➡️ **{ft.get('destino', '')}**")
                                 ct3.write(str(ft.get('concepto', '')))
                                 ct4.markdown(f"<div style='text-align:right; color:#800020; font-weight:bold; font-size:1.05em;'>{fmt_eur(float(ft.get('importe', 0)))}</div>", unsafe_allow_html=True)

@@ -26,6 +26,17 @@ def ahora_madrid():
 
 from operator import itemgetter
 
+def _fecha_hora_es(valor):
+    """Fecha guardada como DD/MM/AAAA [HH:MM] para mostrarla; no toca lo guardado."""
+    txt = str(valor or "").strip()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            dt = datetime.strptime(txt, fmt)
+            return dt.strftime("%d/%m/%Y %H:%M" if "%H" in fmt else "%d/%m/%Y")
+        except Exception:
+            pass
+    return txt
+
 @st.cache_resource
 def obtener_sesion_http():
     s = requests.Session()
@@ -115,7 +126,8 @@ def comprobar_bloqueo_concurrencia(nombre_actual):
                 fecha_partes = user_info.split("(")[1].replace(")", "").strip()
                 fecha_dt = datetime.strptime(fecha_partes, "%Y-%m-%d %H:%M:%S")
                 if (ahora_madrid() - fecha_dt).total_seconds() < 300:
-                    return f"⚠️ {user_info} está usando el módulo de {accion_info} ahora mismo. Espera a que termine para evitar duplicados."
+                    _nombre_otro = user_info.split("(")[0].strip()
+                    return f"⚠️ {_nombre_otro} ({_fecha_hora_es(fecha_partes)}) está usando el módulo de {accion_info} ahora mismo. Espera a que termine para evitar duplicados."
     except:
         pass
     return None
@@ -211,7 +223,11 @@ def generar_backup_zip():
             try:
                 cols, rows = ejecutar_turso_http(f"SELECT * FROM {t}")
                 respaldo[t] = {"cols": cols, "rows": rows}
-                pd.DataFrame(rows, columns=cols).to_excel(writer, sheet_name=t[:31], index=False)
+                _df_xl = pd.DataFrame(rows, columns=cols)
+                for _col_f in _df_xl.columns:
+                    if "fecha" in str(_col_f).lower():
+                        _df_xl[_col_f] = _df_xl[_col_f].apply(_fecha_hora_es)
+                _df_xl.to_excel(writer, sheet_name=t[:31], index=False)
             except Exception as e:
                 raise RuntimeError(f"No se pudo leer la tabla {t}; copia cancelada para no generar un respaldo incompleto") from e
     _, archivos = ejecutar_turso_http("SELECT nombre, datos_b64 FROM archivos_nube")
