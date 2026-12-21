@@ -785,6 +785,119 @@ def mostrar_panel_respaldos(df_global):
                         if bc2.button("Cancelar", key=f"pdel_no_{pid_b}", use_container_width=True):
                             st.session_state.pop("confirmar_borrado_definitivo", None); st.rerun()
 
+def _texto_campo(valor):
+    texto = str(valor or "").strip()
+    return "" if texto.lower() == "nan" else texto
+
+def dibujar_formulario_edicion_asiento(row, prefijo="diario"):
+    """Edición de un asiento en su propia tarjeta (sustituye al antiguo
+    panel central). Solo se dibuja para el asiento que se está editando,
+    así el listado no se ralentiza."""
+    r_edit = row
+    id_a_editar = int(r_edit.get('id'))
+    _k = f"{prefijo}_ed"
+    st.markdown(f"---\n#### ✏️ Editando el asiento #{id_a_editar}")
+    c_ed1, c_ed2 = st.columns(2)
+    ed_fec_d = c_ed1.date_input("Fecha:", value=_fecha_obj(r_edit.get('Fecha')), key=f"{_k}_fec_{id_a_editar}", format="DD/MM/YYYY")
+    ed_fec = f"{ed_fec_d.isoformat()} {_hora_guardada(r_edit.get('Fecha'))}"
+    ed_cue = c_ed1.selectbox("Cuenta:", ["Caja", "Banco"], index=0 if r_edit.get('Cuenta') == "Caja" else 1, key=f"{_k}_cue_{id_a_editar}")
+    p_t_op = obtener_partidas("Ingreso") if r_edit.get('Tipo') == "Ingreso" else obtener_partidas("Gasto")
+    idx_p_op = p_t_op.index(r_edit.get('Partida')) if r_edit.get('Partida') in p_t_op else 0
+    ed_par = c_ed1.selectbox("Partida:", p_t_op, index=idx_p_op, key=f"{_k}_par_{id_a_editar}")
+    ed_prov = c_ed1.text_input("Proveedor / Hermano:", value=_texto_campo(r_edit.get('Proveedor', '')), key=f"{_k}_prov_{id_a_editar}")
+
+    opciones_pago = ["Efectivo", "Tarjeta / TPV Físico", "Domiciliación Bancaria", "Transferencia Bancaria", "Cargo / Comisión Bancaria"]
+    idx_pago = opciones_pago.index(r_edit.get('Forma Pago')) if r_edit.get('Forma Pago') in opciones_pago else 0
+    ed_pag = c_ed2.selectbox("Forma de Pago:", opciones_pago, index=idx_pago, key=f"{_k}_pag_{id_a_editar}")
+    ed_fac = c_ed2.text_input("Nº Ticket / Factura:", value=_texto_campo(r_edit.get('Nº Factura', '')), key=f"{_k}_fac_{id_a_editar}")
+    ed_con = c_ed2.text_input("Concepto:", value=_texto_campo(r_edit.get('Concepto')), key=f"{_k}_con_{id_a_editar}")
+    ed_obs = c_ed2.text_area("Observaciones:", value=_texto_campo(r_edit.get('Observaciones', '')), key=f"{_k}_obs_{id_a_editar}")
+    _ed_liq0, _ed_falta0 = liquidado_y_falta_fila(r_edit)
+    _ed_nota = parse_nota_parcial(r_edit.get('Observaciones', ''))
+    _ed_es_resto_antiguo = str(r_edit.get('Concepto', '') or '').strip().endswith("(resto pendiente)")
+    # Asiento antiguo que guardó solo lo liquidado: al editarlo se
+    # presenta ya como un solo asiento (total + liquidado).
+    _ed_es_original_antiguo = bool(_ed_nota and not _ed_es_resto_antiguo and _ed_nota["pendiente"] > 0 and abs(float(r_edit.get('Importe (€)')) - _ed_nota["liquidado"]) <= 0.01)
+    _ed_total0 = _ed_nota["total"] if _ed_es_original_antiguo else float(r_edit.get('Importe (€)'))
+    _ed_liquidado0 = _ed_nota["liquidado"] if _ed_es_original_antiguo else _ed_liq0
+    if _ed_es_resto_antiguo:
+        c_ed2.caption("Este es el apunte-resto de un parcial antiguo. Para dejarlo en un solo asiento usa el botón «Unir con el asiento original» en su tarjeta; aquí solo se corrigen sus datos sin cambiar su estado.")
+        ed_imp = c_ed2.number_input("Importe (€):", value=_ed_total0, step=1.0, key=f"{_k}_imp_{id_a_editar}")
+        ed_liq = _ed_liquidado0
+    else:
+        ed_imp = c_ed2.number_input("Importe TOTAL (€):", value=_ed_total0, step=1.0, key=f"{_k}_imp_{id_a_editar}")
+        ed_liq = c_ed2.number_input("Pagado/cobrado de este asiento (€):", value=_ed_liquidado0, step=1.0, key=f"{_k}_liq_{id_a_editar}")
+        _ed_desglose = desglose_parcial(ed_imp, ed_liq)
+        c_ed2.caption(f"⏳ Falta por pagar/cobrar: **{fmt_eur(_ed_desglose[2])}** (en este mismo asiento)" if _ed_desglose else "⚠️ Lo pagado/cobrado debe estar entre 0 y el importe total.")
+    _ed_f1_0 = _fecha_iso(r_edit.get('Fecha 1er pago', '')) or ((_ed_nota or {}).get('fecha_primer', '') if _ed_nota else '') or (_fecha_iso(r_edit.get('Fecha', '')) if _ed_liquidado0 > 0 and (_ed_nota or _ed_falta0 > 0) else '')
+    _ed_pagos0 = pagos_de_fila(r_edit, _ed_liquidado0, _ed_falta0) if (_ed_nota or _ed_falta0 > 0) else []
+    _ed_f2_0 = (_ed_pagos0[-1]["fecha"] if _ed_pagos0 else "") or _fecha_iso(r_edit.get('Fecha 2º pago', '')) or ((_ed_nota or {}).get('fecha_ultimo', '') if _ed_nota else '')
+    ed_f1 = ed_f2 = ""
+    if not _ed_es_resto_antiguo and (_ed_nota or _ed_falta0 > 0 or _ed_f1_0 or _ed_f2_0):
+        _cf1, _cf2 = c_ed2.columns(2)
+        ed_f1 = _cf1.date_input("Fecha 1er pago/cobro:", value=_fecha_obj(_ed_f1_0) if _ed_f1_0 else ahora_madrid().date(), key=f"{_k}_f1_{id_a_editar}", format="DD/MM/YYYY").isoformat() if _ed_f1_0 else ""
+        ed_f2 = _cf2.date_input("Fecha último pago/cobro:", value=_fecha_obj(_ed_f2_0) if _ed_f2_0 else ahora_madrid().date(), key=f"{_k}_f2_{id_a_editar}", format="DD/MM/YYYY").isoformat() if _ed_f2_0 else ""
+        if _ed_pagos0:
+            c_ed2.caption("Pagos de este asiento: " + texto_pagos(str(r_edit.get('Tipo', '') or ''), _ed_pagos0) + ". Si cambias lo pagado/cobrado, la diferencia se ajusta en el último pago sin perder los anteriores.")
+        else:
+            c_ed2.caption("En un fraccionado constan todos los pagos con su fecha en el mismo asiento.")
+    _comprobante_actual = _texto_campo(r_edit.get('Comprobante'))
+    if _comprobante_actual:
+        st.caption(f"📷 Este asiento ya tiene foto del ticket/recibo guardada ({_comprobante_actual}). Solo elige otra si quieres cambiarla; si no eliges ninguna, se queda la que tiene.")
+    else:
+        st.caption("📷 Este asiento aún no tiene foto del ticket/recibo guardada. Elígela aquí y pulsa «💾 GUARDAR CAMBIOS EN EL ASIENTO» para que quede guardada.")
+    ed_file = st.file_uploader("📷 Añadir o Cambiar Foto del Ticket/Recibo:", type=["png", "jpg", "jpeg", "pdf"], key=f"{_k}_file_{id_a_editar}", disabled=es_solo_lectura)
+
+    _c_guardar, _c_cancelar = st.columns(2)
+    if _c_cancelar.button("✖️ Cerrar sin guardar", use_container_width=True, key=f"{_k}_cancel_{id_a_editar}"):
+        st.session_state.pop("asiento_en_edicion", None)
+        st.rerun()
+    if _c_guardar.button("💾 GUARDAR CAMBIOS EN EL ASIENTO", use_container_width=True, disabled=es_solo_lectura, key=f"{_k}_btn_save_{id_a_editar}"):
+        _ed_desglose = desglose_parcial(ed_imp, ed_liq) if not _ed_es_resto_antiguo else (round(float(ed_imp), 2), _ed_liquidado0, _ed_falta0)
+        if not importe_valido(ed_imp) or not ed_con.strip():
+            st.error("El importe debe ser mayor que cero y el concepto no puede estar vacío. No se ha guardado nada.")
+        elif not _ed_desglose:
+            st.error("Revisa el parcial: lo pagado/cobrado debe estar entre 0 y el importe total. No se ha guardado nada.")
+        else:
+            _ed_total, _ed_liquidado, _ed_falta = _ed_desglose
+            _ed_obs_final = ed_obs.strip()
+            _ed_f1 = _fecha_iso(ed_f1) if ed_f1 else ""
+            _ed_f2 = _fecha_iso(ed_f2) if ed_f2 else ""
+            _ed_pagos_final = _ed_pagos0
+            if not _ed_es_resto_antiguo:
+                _ed_tipo = str(r_edit.get('Tipo', '') or '').strip()
+                if _ed_nota or _ed_falta > 0 or _ed_pagos0:
+                    if _ed_liquidado > 0 and not _ed_f1:
+                        _ed_f1 = _fecha_iso(ed_fec) or ahora_madrid().strftime("%Y-%m-%d")
+                    _ed_pagos_final = ajustar_pagos(_ed_pagos0, _ed_liquidado, fecha_ajuste=_ed_f2 or ahora_madrid().strftime("%Y-%m-%d"), fecha_primera=_ed_f1)
+                    if _ed_pagos_final and _ed_f1:
+                        _ed_pagos_final[0]["fecha"] = _ed_f1
+                    if len(_ed_pagos_final) > 1 and _ed_f2:
+                        _ed_pagos_final[-1]["fecha"] = _ed_f2
+                    _ed_f1 = _ed_pagos_final[0]["fecha"] if _ed_pagos_final else ""
+                    _ed_f2 = _ed_pagos_final[1]["fecha"] if len(_ed_pagos_final) > 1 else ""
+                    if _ed_falta > 0:
+                        _ed_obs_final = reemplazar_nota_parcial(_ed_obs_final, nota_parcial(_ed_tipo, _ed_total, _ed_liquidado, _ed_falta, _ed_f1, pagos=_ed_pagos_final))
+                    elif _ed_nota or _ed_pagos_final:
+                        _ed_obs_final = reemplazar_nota_parcial(_ed_obs_final, nota_parcial_liquidado(_ed_tipo, _ed_total, pagos=_ed_pagos_final))
+            n_arc = _comprobante_actual
+            if ed_file is not None:
+                n_arc = nombre_archivo_seguro(ed_file.name)
+                guardar_archivo_nube(n_arc, ed_file.getbuffer())
+            conn = conectar_bd(); cur = conn.cursor()
+            if _ed_es_resto_antiguo:
+                cur.execute("UPDATE contabilidad SET fecha=?, origen_destino=?, partida=?, proveedor=?, forma_pago=?, num_factura=?, concepto=?, observaciones=?, importe=?, comprobante=? WHERE id=?", (ed_fec, ed_cue, ed_par, ed_prov.strip(), ed_pag, ed_fac.strip(), ed_con.strip(), _ed_obs_final, _ed_total, n_arc, id_a_editar))
+            else:
+                cur.execute("UPDATE contabilidad SET fecha=?, origen_destino=?, partida=?, proveedor=?, forma_pago=?, num_factura=?, concepto=?, observaciones=?, importe=?, comprobante=?, pendiente=?, importe_liquidado=?, fecha_primer_pago=?, fecha_segundo_pago=?, pagos_fraccionados=? WHERE id=?", (ed_fec, ed_cue, ed_par, ed_prov.strip(), ed_pag, ed_fac.strip(), ed_con.strip(), _ed_obs_final, _ed_total, n_arc, 1 if _ed_falta > 0 else 0, _ed_liquidado, _ed_f1, _ed_f2, serializar_pagos(_ed_pagos_final), id_a_editar))
+            conn.commit(); conn.sync()
+            registrar_auditoria(quien_opera, "EDITAR ASIENTO", f"Asiento #{id_a_editar}: total {float(r_edit.get('Importe (€)')):.2f} € → {_ed_total:.2f} €, liquidado {_ed_liquidado:.2f} €, pendiente {_ed_falta:.2f} €; concepto «{str(r_edit.get('Concepto'))[:40]}» → «{ed_con.strip()[:40]}»")
+            st.cache_data.clear()
+            st.session_state.pop(f"pdf_listo_{id_a_editar}", None)
+            st.session_state.pop(f"img_lista_{id_a_editar}", None)
+            st.session_state.pop("asiento_en_edicion", None)
+            aviso_ok(f"✅ Asiento #{id_a_editar} actualizado correctamente.")
+            st.rerun()
+
 def dibujar_tabla_movimientos(df_f, prefijo="diario"):
     total_regs = len(df_f)
     por_pagina = 10
@@ -802,7 +915,7 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
     df_pagina = df_f.iloc[inicio:fin]
 
     for idx, row in df_pagina.iterrows():
-        r_id = row.get('id'); r_tipo = row.get('Tipo'); r_cue = row.get('Cuenta'); r_par = row.get('Partida'); r_prov = str(row.get('Proveedor', '') or '').strip(); r_fac = str(row.get('Nº Factura', '') or '').strip(); r_con = row.get('Concepto'); r_obs = str(row.get('Observaciones', '') or '').strip(); r_fec = row.get('Fecha'); r_pag = row.get('Forma Pago'); r_imp = float(row.get('Importe (€)')); r_com = row.get('Comprobante')
+        r_id = row.get('id'); r_tipo = row.get('Tipo'); r_cue = row.get('Cuenta'); r_par = row.get('Partida'); r_prov = str(row.get('Proveedor', '') or '').strip(); r_fac = str(row.get('Nº Factura', '') or '').strip(); r_con = row.get('Concepto'); r_obs = str(row.get('Observaciones', '') or '').strip(); r_fec = row.get('Fecha'); r_pag = row.get('Forma Pago'); r_imp = float(row.get('Importe (€)')); r_com = _texto_campo(row.get('Comprobante'))
         es_pend = 1 if str(row.get('Pendiente', 0)).strip() in ('1', '1.0', 'True', 'true') else 0
         r_liq, r_falta = liquidado_y_falta_fila(row)
 
@@ -847,6 +960,14 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
             _desglose_txt = f"<br/><small style='color:#4b5563;'>{'cobrado' if r_tipo == 'Ingreso' else 'pagado'} {fmt_eur(r_liq)} · falta {fmt_eur(r_falta)}</small>" if r_falta > 0 else ""
             cc.markdown(f"<h4 style='color:{c_val}; margin:0;'>{fmt_eur(r_imp)}</h4>{_desglose_txt}", unsafe_allow_html=True)
             
+            _clave_edicion = f"{prefijo}:{r_id}"
+            _editando_este = st.session_state.get("asiento_en_edicion") == _clave_edicion
+            if cd.button("✖️ Cerrar edición" if _editando_este else "✏️ Editar", key=f"{prefijo}_editar_{r_id}", disabled=es_solo_lectura, use_container_width=True):
+                if _editando_este:
+                    st.session_state.pop("asiento_en_edicion", None)
+                else:
+                    st.session_state["asiento_en_edicion"] = _clave_edicion
+                st.rerun()
             txt_b = "📥 Preparar Justificante" if r_tipo == 'Ingreso' else "📄 Preparar Recibí"
             if cd.button(txt_b, key=f"{prefijo}_prep_pdf_{r_id}", use_container_width=True):
                 st.session_state[f"pdf_listo_{r_id}"] = generar_pdf_recibo(row).getvalue()
@@ -887,17 +1008,12 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
                         st.rerun()
                     else:
                         st.error("No se ha podido unir automáticamente; no se ha tocado nada.")
-                if r_com:
-                    if cd.button("📷 Cargar Ticket", key=f"{prefijo}_prep_img_{r_id}", use_container_width=True):
-                        st.session_state[f"img_lista_{r_id}"] = leer_archivo_nube(r_com)
-                    if st.session_state.get(f"img_lista_{r_id}"):
-                        cd.download_button(label="⬇️ Descargar Ticket", data=st.session_state[f"img_lista_{r_id}"], file_name=r_com, key=f"{prefijo}_dl_img_{r_id}", use_container_width=True)
-            elif r_com:
+            
+            if r_com:
                 if cd.button("📷 Cargar Ticket", key=f"{prefijo}_prep_img_{r_id}", use_container_width=True):
                     st.session_state[f"img_lista_{r_id}"] = leer_archivo_nube(r_com)
                 if st.session_state.get(f"img_lista_{r_id}"):
                     cd.download_button(label="⬇️ Descargar Ticket", data=st.session_state[f"img_lista_{r_id}"], file_name=r_com, key=f"{prefijo}_dl_img_{r_id}", use_container_width=True)
-            
             if cd.button("❌ Eliminar Asiento", key=f"{prefijo}_del_{r_id}", disabled=es_solo_lectura, use_container_width=True):
                 st.session_state["confirmar_eliminar_asiento"] = r_id
             if st.session_state.get("confirmar_eliminar_asiento") == r_id and not es_solo_lectura:
@@ -910,6 +1026,9 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
                     st.cache_data.clear(); st.rerun()
                 if ce2.button("Cancelar", key=f"{prefijo}_del_no_{r_id}", use_container_width=True):
                     st.session_state.pop("confirmar_eliminar_asiento", None); st.rerun()
+            if _editando_este and not es_solo_lectura:
+                dibujar_formulario_edicion_asiento(row, prefijo=prefijo)
+
 def dibujar_tabla_traspasos(df_t):
     if df_t.empty:
         st.caption("No se han registrado traspasos internos de fondos en este ejercicio.")
@@ -1617,104 +1736,6 @@ with p_fil:
             st.session_state["f_proveedor"] = "Todos"
             st.session_state["f_agrupar"] = False
         st.button("↩️ RESTABLECER FILTROS", on_click=_restablecer_filtros, use_container_width=True)
-
-    with st.expander("✏️ PANEL CENTRAL DE EDICIÓN (Modificar Asientos o Añadir Fotos)", expanded=False):
-        st.caption("Introduce el número de asiento (ej: 14) para modificar cualquier dato o adjuntarle una imagen/ticket.")
-        id_a_editar = int(st.number_input("Número de Asiento (#) a modificar:", min_value=1, step=1, key="id_central_ed"))
-        if id_a_editar:
-            df_buscado = df_global.loc[df_global['id'] == id_a_editar]
-            if not df_buscado.empty:
-                r_edit = df_buscado.iloc[0]
-                c_ed1, c_ed2 = st.columns(2)
-                ed_fec_d = c_ed1.date_input("Fecha:", value=_fecha_obj(r_edit.get('Fecha')), key=f"cef_fec_{id_a_editar}", format="DD/MM/YYYY")
-                ed_fec = f"{ed_fec_d.isoformat()} {_hora_guardada(r_edit.get('Fecha'))}"
-                ed_cue = c_ed1.selectbox("Cuenta:", ["Caja", "Banco"], index=0 if r_edit.get('Cuenta')=="Caja" else 1, key=f"cef_cue_{id_a_editar}")
-                p_t_op = obtener_partidas("Ingreso") if r_edit.get('Tipo') == "Ingreso" else obtener_partidas("Gasto")
-                idx_p_op = p_t_op.index(r_edit.get('Partida')) if r_edit.get('Partida') in p_t_op else 0
-                ed_par = c_ed1.selectbox("Partida:", p_t_op, index=idx_p_op, key=f"cef_par_{id_a_editar}")
-                ed_prov = c_ed1.text_input("Proveedor / Hermano:", value=str(r_edit.get('Proveedor', '')), key=f"cef_prov_{id_a_editar}")
-
-                opciones_pago = ["Efectivo", "Tarjeta / TPV Físico", "Domiciliación Bancaria", "Transferencia Bancaria", "Cargo / Comisión Bancaria"]
-                idx_pago = opciones_pago.index(r_edit.get('Forma Pago')) if r_edit.get('Forma Pago') in opciones_pago else 0
-                ed_pag = c_ed2.selectbox("Forma de Pago:", opciones_pago, index=idx_pago, key=f"cef_pag_{id_a_editar}")
-                ed_fac = c_ed2.text_input("Nº Ticket / Factura:", value=str(r_edit.get('Nº Factura', '')), key=f"cef_fac_{id_a_editar}")
-                ed_con = c_ed2.text_input("Concepto:", value=str(r_edit.get('Concepto')), key=f"cef_con_{id_a_editar}")
-                ed_obs = c_ed2.text_area("Observaciones:", value=str(r_edit.get('Observaciones', '') or ''), key=f"cef_obs_{id_a_editar}")
-                _ed_liq0, _ed_falta0 = liquidado_y_falta_fila(r_edit)
-                _ed_nota = parse_nota_parcial(r_edit.get('Observaciones', ''))
-                _ed_es_resto_antiguo = str(r_edit.get('Concepto', '') or '').strip().endswith("(resto pendiente)")
-                # Asiento antiguo que guardó solo lo liquidado: al editarlo se
-                # presenta ya como un solo asiento (total + liquidado).
-                _ed_es_original_antiguo = bool(_ed_nota and not _ed_es_resto_antiguo and _ed_nota["pendiente"] > 0 and abs(float(r_edit.get('Importe (€)')) - _ed_nota["liquidado"]) <= 0.01)
-                _ed_total0 = _ed_nota["total"] if _ed_es_original_antiguo else float(r_edit.get('Importe (€)'))
-                _ed_liquidado0 = _ed_nota["liquidado"] if _ed_es_original_antiguo else _ed_liq0
-                if _ed_es_resto_antiguo:
-                    c_ed2.caption("Este es el apunte-resto de un parcial antiguo. Para dejarlo en un solo asiento usa el botón «Unir con el asiento original» en el Libro Diario; aquí solo se corrigen sus datos sin cambiar su estado.")
-                    ed_imp = c_ed2.number_input("Importe (€):", value=_ed_total0, step=1.0, key=f"cef_imp_{id_a_editar}")
-                    ed_liq = _ed_liquidado0
-                else:
-                    ed_imp = c_ed2.number_input("Importe TOTAL (€):", value=_ed_total0, step=1.0, key=f"cef_imp_{id_a_editar}")
-                    ed_liq = c_ed2.number_input("Pagado/cobrado de este asiento (€):", value=_ed_liquidado0, step=1.0, key=f"cef_liq_{id_a_editar}")
-                    _ed_desglose = desglose_parcial(ed_imp, ed_liq)
-                    c_ed2.caption(f"⏳ Falta por pagar/cobrar: **{fmt_eur(_ed_desglose[2])}** (en este mismo asiento)" if _ed_desglose else "⚠️ Lo pagado/cobrado debe estar entre 0 y el importe total.")
-                _ed_f1_0 = _fecha_iso(r_edit.get('Fecha 1er pago', '')) or ((_ed_nota or {}).get('fecha_primer', '') if _ed_nota else '') or (_fecha_iso(r_edit.get('Fecha', '')) if _ed_liquidado0 > 0 and (_ed_nota or _ed_falta0 > 0) else '')
-                _ed_pagos0 = pagos_de_fila(r_edit, _ed_liquidado0, _ed_falta0) if (_ed_nota or _ed_falta0 > 0) else []
-                _ed_f2_0 = (_ed_pagos0[-1]["fecha"] if _ed_pagos0 else "") or _fecha_iso(r_edit.get('Fecha 2º pago', '')) or ((_ed_nota or {}).get('fecha_ultimo', '') if _ed_nota else '')
-                ed_f1 = ed_f2 = ""
-                if not _ed_es_resto_antiguo and (_ed_nota or _ed_falta0 > 0 or _ed_f1_0 or _ed_f2_0):
-                    _cf1, _cf2 = c_ed2.columns(2)
-                    ed_f1 = _cf1.date_input("Fecha 1er pago/cobro:", value=_fecha_obj(_ed_f1_0) if _ed_f1_0 else ahora_madrid().date(), key=f"cef_f1_{id_a_editar}", format="DD/MM/YYYY").isoformat() if _ed_f1_0 else ""
-                    ed_f2 = _cf2.date_input("Fecha último pago/cobro:", value=_fecha_obj(_ed_f2_0) if _ed_f2_0 else ahora_madrid().date(), key=f"cef_f2_{id_a_editar}", format="DD/MM/YYYY").isoformat() if _ed_f2_0 else ""
-                    if _ed_pagos0:
-                        c_ed2.caption("Pagos de este asiento: " + texto_pagos(str(r_edit.get('Tipo', '') or ''), _ed_pagos0) + ". Si cambias lo pagado/cobrado, la diferencia se ajusta en el último pago sin perder los anteriores.")
-                    else:
-                        c_ed2.caption("En un fraccionado constan todos los pagos con su fecha en el mismo asiento.")
-                ed_file = st.file_uploader("📷 Añadir o Cambiar Foto del Ticket/Recibo:", type=["png", "jpg", "jpeg", "pdf"], key=f"cef_file_{id_a_editar}", disabled=es_solo_lectura)
-
-                if st.button("💾 GUARDAR CAMBIOS EN EL ASIENTO", use_container_width=True, disabled=es_solo_lectura, key=f"cef_btn_save_{id_a_editar}"):
-                  _ed_desglose = desglose_parcial(ed_imp, ed_liq) if not _ed_es_resto_antiguo else (round(float(ed_imp), 2), _ed_liquidado0, _ed_falta0)
-                  if not importe_valido(ed_imp) or not ed_con.strip():
-                    st.error("El importe debe ser mayor que cero y el concepto no puede estar vacío. No se ha guardado nada.")
-                  elif not _ed_desglose:
-                    st.error("Revisa el parcial: lo pagado/cobrado debe estar entre 0 y el importe total. No se ha guardado nada.")
-                  else:
-                    _ed_total, _ed_liquidado, _ed_falta = _ed_desglose
-                    _ed_obs_final = ed_obs.strip()
-                    _ed_f1 = _fecha_iso(ed_f1) if ed_f1 else ""
-                    _ed_f2 = _fecha_iso(ed_f2) if ed_f2 else ""
-                    _ed_pagos_final = _ed_pagos0
-                    if not _ed_es_resto_antiguo:
-                        _ed_tipo = str(r_edit.get('Tipo', '') or '').strip()
-                        if _ed_nota or _ed_falta > 0 or _ed_pagos0:
-                            if _ed_liquidado > 0 and not _ed_f1:
-                                _ed_f1 = _fecha_iso(ed_fec) or ahora_madrid().strftime("%Y-%m-%d")
-                            _ed_pagos_final = ajustar_pagos(_ed_pagos0, _ed_liquidado, fecha_ajuste=_ed_f2 or ahora_madrid().strftime("%Y-%m-%d"), fecha_primera=_ed_f1)
-                            if _ed_pagos_final and _ed_f1:
-                                _ed_pagos_final[0]["fecha"] = _ed_f1
-                            if len(_ed_pagos_final) > 1 and _ed_f2:
-                                _ed_pagos_final[-1]["fecha"] = _ed_f2
-                            _ed_f1 = _ed_pagos_final[0]["fecha"] if _ed_pagos_final else ""
-                            _ed_f2 = _ed_pagos_final[1]["fecha"] if len(_ed_pagos_final) > 1 else ""
-                            if _ed_falta > 0:
-                                _ed_obs_final = reemplazar_nota_parcial(_ed_obs_final, nota_parcial(_ed_tipo, _ed_total, _ed_liquidado, _ed_falta, _ed_f1, pagos=_ed_pagos_final))
-                            elif _ed_nota or _ed_pagos_final:
-                                _ed_obs_final = reemplazar_nota_parcial(_ed_obs_final, nota_parcial_liquidado(_ed_tipo, _ed_total, pagos=_ed_pagos_final))
-                    n_arc = r_edit.get('Comprobante') if r_edit.get('Comprobante') else ""
-                    if ed_file is not None:
-                        n_arc = nombre_archivo_seguro(ed_file.name)
-                        guardar_archivo_nube(n_arc, ed_file.getbuffer())
-                    conn = conectar_bd(); cur = conn.cursor()
-                    if _ed_es_resto_antiguo:
-                        cur.execute("UPDATE contabilidad SET fecha=?, origen_destino=?, partida=?, proveedor=?, forma_pago=?, num_factura=?, concepto=?, observaciones=?, importe=?, comprobante=? WHERE id=?", (ed_fec, ed_cue, ed_par, ed_prov.strip(), ed_pag, ed_fac.strip(), ed_con.strip(), _ed_obs_final, _ed_total, n_arc, id_a_editar))
-                    else:
-                        cur.execute("UPDATE contabilidad SET fecha=?, origen_destino=?, partida=?, proveedor=?, forma_pago=?, num_factura=?, concepto=?, observaciones=?, importe=?, comprobante=?, pendiente=?, importe_liquidado=?, fecha_primer_pago=?, fecha_segundo_pago=?, pagos_fraccionados=? WHERE id=?", (ed_fec, ed_cue, ed_par, ed_prov.strip(), ed_pag, ed_fac.strip(), ed_con.strip(), _ed_obs_final, _ed_total, n_arc, 1 if _ed_falta > 0 else 0, _ed_liquidado, _ed_f1, _ed_f2, serializar_pagos(_ed_pagos_final), id_a_editar))
-                    conn.commit(); conn.sync()
-                    registrar_auditoria(quien_opera, "EDITAR ASIENTO", f"Asiento #{id_a_editar}: total {float(r_edit.get('Importe (€)')):.2f} € → {_ed_total:.2f} €, liquidado {_ed_liquidado:.2f} €, pendiente {_ed_falta:.2f} €; concepto «{str(r_edit.get('Concepto'))[:40]}» → «{ed_con.strip()[:40]}»")
-                    st.cache_data.clear()
-                    st.session_state.pop(f"pdf_listo_{id_a_editar}", None)
-                    st.success("¡Asiento actualizado correctamente!"); st.rerun()
-            else:
-                st.caption("Introduce un número de asiento válido para ver sus datos.")
 
     df_f = df_global.copy()
     if f_cuenta != "Todas": df_f = df_f.loc[df_f['Cuenta'] == f_cuenta]
