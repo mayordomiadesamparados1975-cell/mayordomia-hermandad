@@ -9,6 +9,16 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 from db_turso import *
 from generadores_pdf import *
+try:
+    # Import explicito: con solo «import *» Streamlit puede quedarse con
+    # una version anterior en cache de generadores_pdf (sin esta funcion
+    # nueva) y dar NameError al preparar un recibo en el Libro Diario.
+    from generadores_pdf import importe_en_letras
+except ImportError:
+    import importlib
+    import generadores_pdf as _generadores_pdf
+    importlib.reload(_generadores_pdf)
+    from generadores_pdf import importe_en_letras
 import re as _re_palacio
 GRUPOS_PALACIO = {
     "Ingreso": {"AH", "BH", "CH", "DH", "EH", "FH", "GH", "HH", "IH"},
