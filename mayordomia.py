@@ -892,7 +892,7 @@ def dibujar_formulario_edicion_asiento(row, prefijo="diario"):
             conn.commit(); conn.sync()
             registrar_auditoria(quien_opera, "EDITAR ASIENTO", f"Asiento #{id_a_editar}: total {float(r_edit.get('Importe (€)')):.2f} € → {_ed_total:.2f} €, liquidado {_ed_liquidado:.2f} €, pendiente {_ed_falta:.2f} €; concepto «{str(r_edit.get('Concepto'))[:40]}» → «{ed_con.strip()[:40]}»")
             st.cache_data.clear()
-            st.session_state.pop(f"pdf_listo_{id_a_editar}", None)
+            st.session_state.pop(f"pdf_recibo_v2_{id_a_editar}", None)
             st.session_state.pop(f"img_lista_{id_a_editar}", None)
             st.session_state.pop("asiento_en_edicion", None)
             aviso_ok(f"✅ Asiento #{id_a_editar} actualizado correctamente.")
@@ -969,10 +969,15 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
                     st.session_state["asiento_en_edicion"] = _clave_edicion
                 st.rerun()
             txt_b = "📥 Preparar Justificante" if r_tipo == 'Ingreso' else "📄 Preparar Recibí"
+            # Clave versionada (v2 = recibo con cantidad en letras): un PDF
+            # preparado en sesion con una version anterior de la app no se
+            # ofrece para descargar; hay que volver a prepararlo.
+            _clave_pdf = f"pdf_recibo_v2_{r_id}"
+            st.session_state.pop(f"pdf_listo_{r_id}", None)
             if cd.button(txt_b, key=f"{prefijo}_prep_pdf_{r_id}", use_container_width=True):
-                st.session_state[f"pdf_listo_{r_id}"] = generar_pdf_recibo(row).getvalue()
-            if f"pdf_listo_{r_id}" in st.session_state:
-                cd.download_button(label="⬇️ Descargar PDF Listo", data=st.session_state[f"pdf_listo_{r_id}"], file_name=f"Justificante_{r_id}.pdf", mime="application/pdf", key=f"{prefijo}_dl_pdf_{r_id}", use_container_width=True)
+                st.session_state[_clave_pdf] = generar_pdf_recibo(row).getvalue()
+            if _clave_pdf in st.session_state:
+                cd.download_button(label="⬇️ Descargar PDF Listo", data=st.session_state[_clave_pdf], file_name=f"Justificante_{r_id}.pdf", mime="application/pdf", key=f"{prefijo}_dl_pdf_{r_id}", use_container_width=True)
             
             if r_falta > 0:
                 _es_resto_antiguo = str(r_con or "").strip().endswith("(resto pendiente)")
