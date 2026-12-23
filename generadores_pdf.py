@@ -15,6 +15,80 @@ def fmt_eur(valor):
         v = 0.0
     return f"{v:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
 
+def _cardinal_es(n, apocope=False):
+    """Cardinal en español (masculino) para 0 <= n < 1.000.000.000.
+
+    Con apocope=True, «uno» final se acorta a «un» (un euro, veintiún mil).
+    """
+    unidades = ["cero", "uno", "dos", "tres", "cuatro", "cinco", "seis",
+                "siete", "ocho", "nueve", "diez", "once", "doce", "trece",
+                "catorce", "quince", "dieciséis", "diecisiete", "dieciocho",
+                "diecinueve", "veinte", "veintiuno", "veintidós", "veintitrés",
+                "veinticuatro", "veinticinco", "veintiséis", "veintisiete",
+                "veintiocho", "veintinueve"]
+    decenas = {30: "treinta", 40: "cuarenta", 50: "cincuenta", 60: "sesenta",
+               70: "setenta", 80: "ochenta", 90: "noventa"}
+    centenas = {100: "ciento", 200: "doscientos", 300: "trescientos",
+                400: "cuatrocientos", 500: "quinientos", 600: "seiscientos",
+                700: "setecientos", 800: "ochocientos", 900: "novecientos"}
+
+    def menor_100(x):
+        if x < 30:
+            return unidades[x]
+        d, u = divmod(x, 10)
+        return decenas[d * 10] + (f" y {unidades[u]}" if u else "")
+
+    def menor_1000(x):
+        if x == 100:
+            return "cien"
+        c, resto = divmod(x, 100)
+        partes = []
+        if c:
+            partes.append(centenas[c * 100])
+        if resto:
+            partes.append(menor_100(resto))
+        return " ".join(partes) if partes else "cero"
+
+    def acortar(txt):
+        # uno -> un, veintiuno -> veintiún, también tras «y» o centenas.
+        if txt.endswith("veintiuno"):
+            return txt[:-len("veintiuno")] + "veintiún"
+        if txt == "uno" or txt.endswith(" uno"):
+            return txt[:-3] + "un"
+        return txt
+
+    if n >= 1000000:
+        millones, resto = divmod(n, 1000000)
+        if millones == 1:
+            cabeza = "un millón"
+        else:
+            cabeza = f"{acortar(_cardinal_es(millones))} millones"
+        return cabeza + (f" {_cardinal_es(resto, apocope=apocope)}" if resto else "")
+    if n >= 1000:
+        miles, resto = divmod(n, 1000)
+        cabeza = "mil" if miles == 1 else f"{acortar(menor_1000(miles))} mil"
+        return cabeza + (f" {acortar(menor_1000(resto)) if apocope else menor_1000(resto)}" if resto else "")
+    txt = menor_1000(n)
+    return acortar(txt) if apocope else txt
+
+def importe_en_letras(valor):
+    """Cantidad en letras: 1.234,56 € -> «mil doscientos treinta y cuatro
+    euros con cincuenta y seis céntimos»."""
+    from decimal import Decimal, ROUND_HALF_UP
+    try:
+        total_centimos = int((Decimal(repr(abs(float(valor)))) * 100).quantize(
+            Decimal("1"), rounding=ROUND_HALF_UP))
+    except Exception:
+        total_centimos = 0
+    euros, centimos = divmod(total_centimos, 100)
+    if euros == 0 and centimos:
+        return f"{_cardinal_es(centimos, apocope=True)} " + ("céntimo" if centimos == 1 else "céntimos")
+    _de = " de" if euros >= 1000000 and euros % 1000000 == 0 else ""
+    txt = f"{_cardinal_es(euros, apocope=True)}{_de} " + ("euro" if euros == 1 else "euros")
+    if centimos:
+        txt += f" con {_cardinal_es(centimos, apocope=True)} " + ("céntimo" if centimos == 1 else "céntimos")
+    return txt
+
 def _fecha_es(valor):
     """Fecha guardada (AAAA-MM-DD[ HH:MM]) como DD/MM/AAAA [HH:MM] en los PDF."""
     txt = str(valor or "").strip()
@@ -272,12 +346,13 @@ def generar_pdf_recibo(row):
             [Paragraph(f"<b>Tipo Operación:</b> {row.get('Tipo')}", n_st), Paragraph(f"<b>Cuenta Asignada:</b> {row.get('Cuenta')}", n_st)], 
             [Paragraph(f"<b>Partida Contable:</b> {row.get('Partida')}", n_st), Paragraph(f"<b>Forma Pago:</b> {row.get('Forma Pago')}", n_st)], 
             [Paragraph(f"<b>Proveedor / Interesado:</b> {prov_txt}", n_st), Paragraph(f"<b>Nº Factura / Ticket:</b> {fac_txt}", n_st)], 
-            [Paragraph(f"<b>Concepto / Detalle:</b> {row.get('Concepto')}", n_st), Paragraph(f"<b>IMPORTE TOTAL:</b> <font color='#800020'><b>{fmt_eur(importe_positivo)}</b></font>", n_st)]
+            [Paragraph(f"<b>Concepto / Detalle:</b> {row.get('Concepto')}", n_st), Paragraph(f"<b>IMPORTE TOTAL:</b> <font color='#800020'><b>{fmt_eur(importe_positivo)}</b></font>", n_st)],
+            [Paragraph(f"<b>Cantidad en letras:</b> {importe_en_letras(importe_positivo).capitalize()}", n_st), ""]
         ]
         if _falta_fila(row) > 0:
             verbo_rec = "Cobrado" if row.get('Tipo') == 'Ingreso' else "Pagado"
             t_data.append([Paragraph(f"<b>{verbo_rec}:</b> {fmt_eur(_liquidado_fila(row))}", n_st), Paragraph(f"<b>Pendiente:</b> {fmt_eur(_falta_fila(row))}", n_st)])
-        t = RLTable(t_data, colWidths=(250, 250)); t.setStyle(TableStyle([('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('PADDING', (0,0), (-1,-1), 8), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')])); story.append(t); story.append(Spacer(1, 35))
+        t = RLTable(t_data, colWidths=(250, 250)); t.setStyle(TableStyle([('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('PADDING', (0,0), (-1,-1), 8), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('SPAN', (0,5), (1,5))])); story.append(t); story.append(Spacer(1, 35))
         if row.get('Tipo') == 'Ingreso': story.append(Paragraph("<b>___________________________</b><br/>Firma y Sello del Mayordomo", ParagraphStyle('F', alignment=1, fontSize=10)))
         else:
             tf = RLTable([[Paragraph("<b>___________________________</b><br/>Páguese, El Mayordomo", ParagraphStyle('F1', alignment=1, fontSize=10)), Paragraph("<b>___________________________</b><br/>Recibí, El Beneficiario / Perceptor", ParagraphStyle('F2', alignment=1, fontSize=10))]], colWidths=(250, 250)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
