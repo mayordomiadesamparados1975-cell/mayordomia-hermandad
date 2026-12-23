@@ -1029,61 +1029,80 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
             if _editando_este and not es_solo_lectura:
                 dibujar_formulario_edicion_asiento(row, prefijo=prefijo)
 
+def dibujar_formulario_edicion_traspaso(row):
+    """Edición de un traspaso interno en su propia tarjeta (sustituye al
+    antiguo desplegable de editar por número). Solo se dibuja para el
+    traspaso que se está editando, así el listado no se ralentiza."""
+    rt = row
+    id_t_ed = int(rt.get('id'))
+    st.markdown(f"---\n#### ✏️ Editando el traspaso #{id_t_ed}")
+    ct1, ct2 = st.columns(2)
+    ed_t_fec_d = ct1.date_input("Fecha:", value=_fecha_obj(rt.get('fecha')), key=f"et_fec_{id_t_ed}", format="DD/MM/YYYY")
+    ed_t_fec = f"{ed_t_fec_d.isoformat()} {_hora_guardada(rt.get('fecha'))}"
+    ed_t_ori = ct1.selectbox("Origen (Sale de):", ["Caja", "Banco"], index=0 if rt.get('origen') == "Caja" else 1, key=f"et_ori_{id_t_ed}")
+    ed_t_des = "Banco" if ed_t_ori == "Caja" else "Caja"
+    ct1.markdown(f"➡️ **Destino (Entra en):** `{ed_t_des}`")
+    ed_t_imp = ct2.number_input("Importe (€):", value=float(rt.get('importe')), step=10.0, format="%.2f", key=f"et_imp_{id_t_ed}")
+    ed_t_con = ct2.text_input("Motivo / Concepto:", value=str(rt.get('concepto') or ''), key=f"et_con_{id_t_ed}")
+
+    _c_guardar_t, _c_cancelar_t = st.columns(2)
+    if _c_cancelar_t.button("✖️ Cerrar sin guardar", use_container_width=True, key=f"et_cancel_{id_t_ed}"):
+        st.session_state.pop("traspaso_en_edicion", None)
+        st.rerun()
+    if _c_guardar_t.button("💾 GUARDAR CAMBIOS DEL TRASPASO", use_container_width=True, disabled=es_solo_lectura, key=f"btn_sv_trasp_{id_t_ed}"):
+        if not importe_valido(ed_t_imp) or not ed_t_con.strip():
+            st.error("El importe debe ser mayor que cero y el concepto no puede estar vacío. No se ha guardado nada.")
+        else:
+            ejecutar_turso_http("UPDATE traspasos_internos SET fecha=?, origen=?, destino=?, importe=?, concepto=? WHERE id=?", (ed_t_fec, ed_t_ori, ed_t_des, float(ed_t_imp), ed_t_con.strip(), id_t_ed))
+            registrar_auditoria(quien_opera, "EDITAR TRASPASO", f"Traspaso #{id_t_ed}: {float(rt.get('importe')):.2f} € → {float(ed_t_imp):.2f} €")
+            st.session_state.pop("traspaso_en_edicion", None)
+            st.cache_data.clear()
+            aviso_ok(f"✅ Traspaso #{id_t_ed} actualizado.")
+            st.rerun()
+
 def dibujar_tabla_traspasos(df_t):
     if df_t.empty:
         st.caption("No se han registrado traspasos internos de fondos en este ejercicio.")
         return
     df_t = df_t.sort_values(by="id", ascending=False)
     for idx, row in df_t.iterrows():
-        t_id = row.get('id')
+        t_id = int(row.get('id'))
         t_fec = row.get('fecha')
         t_ori = row.get('origen')
         t_des = row.get('destino')
         t_imp = float(row.get('importe'))
         t_con = row.get('concepto')
         with st.container(border=True):
-            cx, cy, cz = st.columns((1.2, 5.8, 3.0))
+            cx, cy, cz, cw = st.columns((1.2, 5.0, 1.8, 2.0))
             cx.markdown(f"**🔄 #{t_id}**")
             cy.markdown(f"**Traspaso de Fondos:** {html.escape(str(t_con))}<br/><small style='color:gray;'>{html.escape(_fecha_hora_es(t_fec))} | Origen: <b>{html.escape(str(t_ori))}</b> &rarr; Destino: <b>{html.escape(str(t_des))}</b></small>", unsafe_allow_html=True)
             cz.markdown(f"<h4 style='color:#b45309; margin:0; text-align:right;'>{fmt_eur(t_imp)}</h4>", unsafe_allow_html=True)
-
-    st.markdown("---")
-    with st.expander("✏️ Editar o Eliminar un Traspaso Interno (por Nº #)", expanded=False):
-        st.caption("Introduce el número del traspaso (ej: 1) para corregir su importe, dirección o eliminarlo.")
-        id_t_ed = int(st.number_input("Número de Traspaso (#):", min_value=1, step=1, key="id_traspaso_ed"))
-        df_t_sel = df_t.loc[df_t['id'] == id_t_ed]
-        if not df_t_sel.empty:
-            rt = df_t_sel.iloc[0]
-            ct1, ct2 = st.columns(2)
-            ed_t_fec_d = ct1.date_input("Fecha:", value=_fecha_obj(rt.get('fecha')), key=f"et_fec_{id_t_ed}", format="DD/MM/YYYY")
-            ed_t_fec = f"{ed_t_fec_d.isoformat()} {_hora_guardada(rt.get('fecha'))}"
-            ed_t_ori = ct1.selectbox("Origen (Sale de):", ["Caja", "Banco"], index=0 if rt.get('origen') == "Caja" else 1, key=f"et_ori_{id_t_ed}")
-            ed_t_des = "Banco" if ed_t_ori == "Caja" else "Caja"
-            ct1.markdown(f"➡️ **Destino (Entra en):** `{ed_t_des}`")
-            ed_t_imp = ct2.number_input("Importe (€):", value=float(rt.get('importe')), step=10.0, format="%.2f", key=f"et_imp_{id_t_ed}")
-            ed_t_con = ct2.text_input("Motivo / Concepto:", value=str(rt.get('concepto')), key=f"et_con_{id_t_ed}")
-
-            b_t1, b_t2 = st.columns(2)
-            if b_t1.button("💾 Guardar Cambios del Traspaso", use_container_width=True, key=f"btn_sv_trasp_{id_t_ed}", disabled=es_solo_lectura):
-                if not importe_valido(ed_t_imp) or not ed_t_con.strip():
-                    st.error("El importe debe ser mayor que cero y el concepto no puede estar vacío.")
+            _editando_este_t = st.session_state.get("traspaso_en_edicion") == t_id
+            if cw.button("✖️ Cerrar edición" if _editando_este_t else "✏️ Editar", key=f"trasp_editar_{t_id}", disabled=es_solo_lectura, use_container_width=True):
+                if _editando_este_t:
+                    st.session_state.pop("traspaso_en_edicion", None)
                 else:
-                    ejecutar_turso_http("UPDATE traspasos_internos SET fecha=?, origen=?, destino=?, importe=?, concepto=? WHERE id=?", (ed_t_fec, ed_t_ori, ed_t_des, float(ed_t_imp), ed_t_con.strip(), id_t_ed))
-                    registrar_auditoria(quien_opera, "EDITAR TRASPASO", f"Traspaso #{id_t_ed}: {float(rt.get('importe')):.2f} € → {float(ed_t_imp):.2f} €")
-                    st.success("Traspaso actualizado."); st.rerun()
-            if b_t2.button("🗑️ Eliminar Traspaso", use_container_width=True, key=f"btn_dl_trasp_{id_t_ed}", disabled=es_solo_lectura):
-                st.session_state["confirmar_eliminar_traspaso"] = id_t_ed
-            if st.session_state.get("confirmar_eliminar_traspaso") == id_t_ed and not es_solo_lectura:
-                st.warning(f"¿Seguro que quieres eliminar el traspaso #{id_t_ed}?")
-                ctb1, ctb2 = st.columns(2)
-                if ctb1.button("Sí, eliminar traspaso", key=f"btn_dl_trasp_ok_{id_t_ed}", use_container_width=True):
-                    ejecutar_turso_http("DELETE FROM traspasos_internos WHERE id=?", (id_t_ed,))
-                    registrar_auditoria(quien_opera, "ELIMINAR TRASPASO", f"Eliminado traspaso #{id_t_ed} ({float(rt.get('importe')):.2f} €)")
-                    st.session_state.pop("confirmar_eliminar_traspaso", None); st.success("Traspaso eliminado."); st.rerun()
-                if ctb2.button("Cancelar", key=f"btn_dl_trasp_no_{id_t_ed}", use_container_width=True):
+                    st.session_state["traspaso_en_edicion"] = t_id
+                st.rerun()
+            if cw.button("❌ Eliminar Traspaso", key=f"trasp_del_{t_id}", disabled=es_solo_lectura, use_container_width=True):
+                st.session_state["confirmar_eliminar_traspaso"] = t_id
+            if st.session_state.get("confirmar_eliminar_traspaso") == t_id and not es_solo_lectura:
+                cw.warning(f"¿Seguro que quieres eliminar el traspaso #{t_id}?")
+                ctb1, ctb2 = cw.columns(2)
+                if ctb1.button("Sí, eliminar", key=f"btn_dl_trasp_ok_{t_id}", use_container_width=True):
+                    ejecutar_turso_http("DELETE FROM traspasos_internos WHERE id=?", (t_id,))
+                    registrar_auditoria(quien_opera, "ELIMINAR TRASPASO", f"Eliminado traspaso #{t_id} ({t_imp:.2f} €)")
+                    st.session_state.pop("confirmar_eliminar_traspaso", None)
+                    if st.session_state.get("traspaso_en_edicion") == t_id:
+                        st.session_state.pop("traspaso_en_edicion", None)
+                    st.cache_data.clear()
+                    aviso_ok(f"✅ Traspaso #{t_id} eliminado.")
+                    st.rerun()
+                if ctb2.button("Cancelar", key=f"btn_dl_trasp_no_{t_id}", use_container_width=True):
                     st.session_state.pop("confirmar_eliminar_traspaso", None); st.rerun()
-        else:
-            st.caption("No existe ningún traspaso con ese número.")
+            if _editando_este_t and not es_solo_lectura:
+                dibujar_formulario_edicion_traspaso(row)
+
 conn = conectar_bd()
 for _col_nueva in ("observaciones TEXT DEFAULT ''", "importe_liquidado REAL", "fecha_primer_pago TEXT DEFAULT ''", "fecha_segundo_pago TEXT DEFAULT ''", "pagos_fraccionados TEXT DEFAULT ''"):
     try:
