@@ -1203,11 +1203,28 @@ with _hc1:
 with _hc2:
     st.markdown("<div style='text-align:center;padding-top:18px'><div style='font-family:Georgia,serif;font-size:42px;font-weight:700;color:#800020;line-height:1.15'>Hermandad de Nuestra Señora<br>de los Desamparados</div><div style='font-size:17px;color:#4B5563;margin-top:8px;letter-spacing:1px'>PARQUE ALCOSA · SEVILLA — ÁREA DE MAYORDOMÍA</div></div>", unsafe_allow_html=True)
 with _hc3:
+    if st.button("🔄 Refrescar", use_container_width=True, key="btn_refrescar_datos", help="Actualiza los datos de la pantalla sin salir ni volver a meter la contraseña."):
+        # Refresco dentro de la misma sesión: se vacía la caché de datos
+        # (y los PDF/fotos ya preparados, para regenerarlos con lo último)
+        # y se recarga la pantalla. La sesión iniciada no se toca, así que
+        # no hay que volver a meter la contraseña. Lo escrito en un
+        # formulario sin guardar se mantiene en la sesión salvo la foto
+        # elegida en un selector de archivo, que Streamlit no conserva.
+        st.cache_data.clear()
+        for _k_ref in list(st.session_state.keys()):
+            if str(_k_ref).startswith(("pdf_recibo_v2_", "pdf_listo_", "img_lista_")):
+                st.session_state.pop(_k_ref, None)
+        aviso_ok("🔄 Datos actualizados. Sigues dentro, sin volver a meter la contraseña.")
+        st.rerun()
+    st.caption("Actualiza los datos sin salir.")
     if st.button("Cerrar sesión", use_container_width=True):
         st.session_state.autenticado = False
         st.session_state.rol_usuario = ""
         st.session_state.solo_lectura = True
         st.rerun()
+
+if st.session_state.get("mensaje_ok"):
+    st.success(st.session_state.pop("mensaje_ok"))
 
 # 2. DETECTOR DE MÓVIL (Fuerza la vista simplificada de forma automática)
 _ua = st.context.headers.get("User-Agent", "").lower() if hasattr(st, "context") else ""
