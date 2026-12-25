@@ -9,16 +9,49 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 from db_turso import *
 from generadores_pdf import *
-try:
-    # Import explicito: con solo «import *» Streamlit puede quedarse con
-    # una version anterior en cache de generadores_pdf (sin esta funcion
-    # nueva) y dar NameError al preparar un recibo en el Libro Diario.
-    from generadores_pdf import importe_en_letras
-except ImportError:
-    import importlib
-    import generadores_pdf as _generadores_pdf
-    importlib.reload(_generadores_pdf)
-    from generadores_pdf import importe_en_letras
+# Streamlit Cloud puede quedarse con una version anterior en cache de
+# generadores_pdf aunque mayordomia.py ya sea el nuevo: paso el 23/12/2026
+# con importe_en_letras (NameError en el Libro Diario) y el 25/12/2026 con
+# el parametro solo_tablas de generar_informe_arzobispado (TypeError al
+# entrar en Presupuestos). Si el modulo cargado no trae lo que este
+# archivo espera, se recarga desde disco antes de seguir.
+import importlib as _importlib
+import inspect as _inspect
+import generadores_pdf as _generadores_pdf
+
+def _funcion_al_dia(_modulo, _nombre, _parametro=None):
+    _f = getattr(_modulo, _nombre, None)
+    if _f is None:
+        return False
+    return _parametro is None or _parametro in _inspect.signature(_f).parameters
+
+if not (_funcion_al_dia(_generadores_pdf, "importe_en_letras")
+        and _funcion_al_dia(_generadores_pdf, "generar_informe_arzobispado", "solo_tablas")):
+    _importlib.reload(_generadores_pdf)
+    globals().update({k: v for k, v in vars(_generadores_pdf).items()
+                      if not k.startswith("__")})
+from generadores_pdf import importe_en_letras
+
+_generar_informe_arzobispado_modulo = _generadores_pdf.generar_informe_arzobispado
+
+def generar_informe_arzobispado(df_global, dict_pres, solo_tablas=False):
+    """Impreso de Palacio, robusto frente a un generadores_pdf en cache.
+
+    Si el modulo cargado es anterior al parametro solo_tablas, se recarga
+    y se reintenta; si aun asi no lo trae, se llama como antes y se
+    devuelven solo las tablas cuando eso es lo que se pide en pantalla.
+    """
+    _f = _generar_informe_arzobispado_modulo
+    if "solo_tablas" not in _inspect.signature(_f).parameters:
+        _importlib.reload(_generadores_pdf)
+        _f = _generadores_pdf.generar_informe_arzobispado
+        globals().update({k: v for k, v in vars(_generadores_pdf).items()
+                          if not k.startswith("__")
+                          and k != "generar_informe_arzobispado"})
+    if "solo_tablas" in _inspect.signature(_f).parameters:
+        return _f(df_global, dict_pres, solo_tablas=solo_tablas)
+    _resultado = _f(df_global, dict_pres)
+    return _resultado[:2] if solo_tablas else _resultado
 import re as _re_palacio
 GRUPOS_PALACIO = {
     "Ingreso": {"AH", "BH", "CH", "DH", "EH", "FH", "GH", "HH", "IH"},
