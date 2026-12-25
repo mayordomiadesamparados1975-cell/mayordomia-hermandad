@@ -745,7 +745,7 @@ if os.path.exists("escudo.png"):
     with open("escudo.png", "rb") as _f:
         _ico_b64 = base64.b64encode(_f.read()).decode()
     st.markdown(f'<link rel="apple-touch-icon" href="data:image/png;base64,{_ico_b64}"><link rel="icon" sizes="192x192" href="data:image/png;base64,{_ico_b64}">', unsafe_allow_html=True)
-st.markdown("<style>.main { background-color: #FDFCFB; } h1, h2, h3 { color: #800020 !important; font-family: 'Georgia', serif; } .stButton>button { background-color: #800020; color: white; border-radius: 4px; border: none; font-weight: bold; } .stButton>button:hover { background-color: #5C0017; color: white; } div[data-testid='stMetricValue'] { font-size: 26px; font-weight: bold; color: #800020; } div[data-testid='stMetricLabel'] { font-size: 13px; font-weight: 600; color: #4B5563; } div[data-testid='stMetric'] { background: #FFFFFF; border: 1px solid #E7DDD8; border-top: 3px solid #800020; border-radius: 10px; padding: 12px 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); } div[data-testid='stTabs'] button { font-weight: 700; } .stButton>button { min-height: 44px; } .stRadio>label { font-weight: bold; }</style>", unsafe_allow_html=True)
+st.markdown("<style>.main { background-color: #FDFCFB; } h1, h2, h3 { color: #800020 !important; font-family: 'Georgia', serif; } .stButton>button { background-color: #800020; color: white; border-radius: 4px; border: none; font-weight: bold; } .stButton>button:hover { background-color: #5C0017; color: white; } div[data-testid='stMetricValue'] { font-size: 26px; font-weight: bold; color: #800020; } div[data-testid='stMetricLabel'] { font-size: 13px; font-weight: 600; color: #4B5563; } div[data-testid='stMetric'] { background: #FFFFFF; border: 1px solid #E7DDD8; border-top: 3px solid #800020; border-radius: 10px; padding: 12px 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); } div[data-testid='stTabs'] button { font-weight: 700; } div[class*='st-key-apartado_btn_'] button { background-color: #FFFFFF !important; color: #800020 !important; border: 2px solid #800020 !important; border-radius: 10px; min-height: 58px; font-size: 16px; white-space: normal; } div[class*='st-key-apartado_btn_'] button:hover { background-color: #F7E8EC !important; color: #800020 !important; } div[class*='st-key-apartado_btn_'][class*='_activo'] button { background-color: #800020 !important; color: #FFFFFF !important; } div[class*='st-key-apartado_btn_'][class*='_activo'] button:hover { background-color: #5C0017 !important; color: #FFFFFF !important; } .stButton>button { min-height: 44px; } .stRadio>label { font-weight: bold; }</style>", unsafe_allow_html=True)
 
 if "autenticado" not in st.session_state:
     st.session_state.autenticado = False
@@ -1549,10 +1549,41 @@ def procesar_panel_remesas(archivo_excel):
         st.success(f"Remesa importada: {len(filas)} cuotas.")
         st.rerun()
 
-# --- DECLARACIÓN OFICIAL DE LAS PESTAÑAS DEL PROGRAMA ---
-p_reg, p_fil, p_pre, p_con = st.tabs(["📝 Registrar Movimiento", "🔍 Libro Diario y Filtros", "📊 Presupuestos y Cierre Anual", "⚙️ Configuración y Respaldos"])
+# --- SELECTOR DE APARTADO (idea 4, aprobada por Pablo el 25/12/2026) ---
+# Antes eran 4 pestañas y en cada recarga se preparaban las cuatro aunque
+# solo se mirara una. Ahora son 4 botones grandes y solo se ejecuta y
+# dibuja el apartado elegido; los otros tres no se cargan hasta tocarlos.
+_APARTADOS = [
+    ("registrar", "📝 Registrar Movimiento"),
+    ("libro", "🔍 Libro Diario y Filtros"),
+    ("presupuestos", "📊 Presupuestos y Cierre Anual"),
+    ("configuracion", "⚙️ Configuración y Respaldos"),
+]
+if st.session_state.get("apartado_activo") not in {c for c, _ in _APARTADOS}:
+    st.session_state["apartado_activo"] = "registrar"
 
-with p_reg:
+def _cambiar_apartado(clave):
+    st.session_state["apartado_activo"] = clave
+
+st.markdown("<div style='font-family:Georgia,serif;font-size:19px;font-weight:700;color:#800020;margin:4px 0 8px 0'>Apartado <span style='font-family:sans-serif;font-size:14px;font-weight:400;color:#4B5563'>(toca uno; solo se prepara el que estás viendo)</span></div>", unsafe_allow_html=True)
+# En ordenador, los 4 en una fila; en móvil, grandes de dos en dos.
+_filas_ap = [_APARTADOS[:2], _APARTADOS[2:]] if _es_movil else [_APARTADOS]
+for _fila_ap in _filas_ap:
+    _cols_ap = st.columns(len(_fila_ap))
+    for _col_ap, (_clave_ap, _nombre_ap) in zip(_cols_ap, _fila_ap):
+        _es_activo = st.session_state["apartado_activo"] == _clave_ap
+        _col_ap.button(
+            _nombre_ap,
+            key=f"apartado_btn_{_clave_ap}" + ("_activo" if _es_activo else ""),
+            use_container_width=True,
+            on_click=_cambiar_apartado,
+            args=(_clave_ap,),
+        )
+apartado_activo = st.session_state["apartado_activo"]
+st.markdown("---")
+
+if apartado_activo == "registrar":
+    st.markdown("#### 📝 Registrar Movimiento")
     _fv = st.session_state.get("form_registro_version", 0)
 
     c_r1, c_r2 = st.columns(2)
@@ -1854,7 +1885,8 @@ with p_reg:
             except Exception as e:
                 st.error(f"Error al leer el Excel del borrador: {e}")
 
-with p_fil:
+if apartado_activo == "libro":
+    st.markdown("#### 🔍 Libro Diario y Filtros")
     _df_pendientes = df_global[df_global["Falta (€)"] > 0] if not df_global.empty else df_global.iloc[0:0]
     with st.expander(f"⏳ Pendientes de pago/cobro ({len(_df_pendientes) + len(_restos_sin_apunte)}): aquí se añaden los pagos de un fraccionado", expanded=not _df_pendientes.empty or bool(_restos_sin_apunte)):
         if _df_pendientes.empty and not _restos_sin_apunte:
@@ -1957,7 +1989,7 @@ with p_fil:
     df_t_vista = df_traspasos_todos
     with st.expander(f"📋 Ver Historial de Traspasos Internos de Fondos ({len(df_t_vista)} movimientos registrados)", expanded=False):
         dibujar_tabla_traspasos(df_t_vista)
-with p_pre:
+if apartado_activo == "presupuestos":
     st.markdown("#### 📊 Control Presupuestario del Ejercicio en Curso")
     df_pres = leer_tabla_turso("SELECT partida, importe_presupuestado FROM presupuestos")
     dict_pres = dict(zip(df_pres['partida'], df_pres['importe_presupuestado']))
@@ -2141,7 +2173,8 @@ with p_pre:
             st.markdown("**2. Desglose Específico por Subcuentas (2 letras + número):**")
             st.dataframe(fmt_tabla_eur(df_d8), use_container_width=True, hide_index=True)
 
-with p_con:
+if apartado_activo == "configuracion":
+    st.markdown("#### ⚙️ Configuración y Respaldos")
     col_c1, col_c2 = st.columns(2)
     with col_c1:
         st.markdown("**💰 Fondos Iniciales de Apertura**")
