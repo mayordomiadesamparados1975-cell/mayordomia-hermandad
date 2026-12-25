@@ -117,11 +117,11 @@ def registrar_presencia_usuario(nombre_usuario, accion="registrar"):
 
 def comprobar_bloqueo_concurrencia(nombre_actual):
     try:
-        _, res_u = ejecutar_turso_http("SELECT valor FROM config_sistema WHERE clave = 'ultimo_usuario'")
-        _, res_a = ejecutar_turso_http("SELECT valor FROM config_sistema WHERE clave = 'ultima_accion'")
-        if res_u and res_a:
-            user_info = itemgetter(0)(res_u)[0]
-            accion_info = itemgetter(0)(res_a)[0]
+        _, res_cfg = ejecutar_turso_http("SELECT clave, valor FROM config_sistema WHERE clave IN ('ultimo_usuario', 'ultima_accion')")
+        _cfg = {fila[0]: fila[1] for fila in res_cfg}
+        if _cfg.get("ultimo_usuario") and _cfg.get("ultima_accion"):
+            user_info = _cfg["ultimo_usuario"]
+            accion_info = _cfg["ultima_accion"]
             if nombre_actual not in user_info:
                 fecha_partes = user_info.split("(")[1].replace(")", "").strip()
                 fecha_dt = datetime.strptime(fecha_partes, "%Y-%m-%d %H:%M:%S")

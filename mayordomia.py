@@ -99,6 +99,44 @@ def generar_excel(df, agrupar=False):
 def aviso_ok(mensaje):
     st.session_state["mensaje_ok"] = mensaje
 
+def invalidar_archivos_preparados():
+    """Descarta archivos ya preparados para descargar (PDF/Excel/ZIP,
+    recibos y fotos): si los datos cambian, hay que prepararlos de nuevo
+    y nunca se descarga una versión vieja sin darse cuenta."""
+    for _k in list(st.session_state.keys()):
+        if str(_k).startswith(("archivo_preparado_", "pdf_recibo_", "pdf_listo_", "img_lista_")):
+            st.session_state.pop(_k, None)
+
+def datos_actualizados():
+    """Tras guardar un cambio: vacía la caché y descarta lo preparado."""
+    st.cache_data.clear()
+    invalidar_archivos_preparados()
+
+def boton_archivo_preparado(clave, etiqueta_preparar, etiqueta_descargar,
+                            generar, nombre_base, mime, contenedor=None,
+                            al_descargar=None):
+    """Patrón «Preparar» -> «Descargar», como el recibo: el archivo solo
+    se fabrica cuando se pide, no en cada recarga de la pantalla.
+    El nombre descargado lleva fecha y hora para no abrir uno viejo."""
+    cont = contenedor if contenedor is not None else st
+    clave_sesion = f"archivo_preparado_{clave}"
+    if cont.button(etiqueta_preparar, key=f"prep_{clave}", use_container_width=True):
+        datos = generar()
+        if hasattr(datos, "getvalue"):
+            datos = datos.getvalue()
+        _raiz, _ext = os.path.splitext(nombre_base)
+        st.session_state[clave_sesion] = {
+            "datos": datos,
+            "nombre": f"{_raiz}_{ahora_madrid().strftime('%d-%m-%Y_%H%M%S')}{_ext}",
+        }
+    _prep = st.session_state.get(clave_sesion)
+    if isinstance(_prep, dict) and _prep.get("datos"):
+        cont.download_button(label=etiqueta_descargar, data=_prep["datos"],
+                             file_name=_prep["nombre"], mime=mime,
+                             key=f"dl_{clave}", on_click=al_descargar,
+                             use_container_width=True)
+        cont.caption("✅ Archivo preparado con los datos de ahora. Si cambias algo, vuelve a prepararlo.")
+
 def partida_vinculada_palacio(tipo, nombre):
     coincidencia = _re_palacio.match(r"^([A-Z]{2})([0-9]*)\s*-\s*(.+)$", str(nombre or "").strip())
     return bool(coincidencia and coincidencia.group(1) in GRUPOS_PALACIO.get(tipo, set()) and coincidencia.group(3).strip())
@@ -692,7 +730,7 @@ def dibujar_restos_sin_apunte(restos, prefijo):
                 _obs_resto = reemplazar_nota_parcial(resto.get("observaciones", ""), nota_parcial(resto["tipo"], resto["total"], resto["liquidado"], resto["falta"], resto.get("fecha_primer", ""), pagos=_pagos_resto))
                 ejecutar_turso_http("UPDATE contabilidad SET importe = ?, importe_liquidado = ?, pendiente = 1, observaciones = ?, fecha_primer_pago = ?, pagos_fraccionados = ? WHERE id = ?", (resto["total"], resto["liquidado"], _obs_resto, resto.get("fecha_primer", ""), serializar_pagos(_pagos_resto), int(resto["id_origen"])))
                 registrar_auditoria(quien_opera, "PARCIAL A UN SOLO ASIENTO", f"Asiento #{resto['id_origen']}: total {resto['total']:.2f} €, liquidado {resto['liquidado']:.2f} €, pendiente {resto['falta']:.2f} € ({resto['partida']} - {resto['concepto'][:40]})")
-                st.cache_data.clear()
+                datos_actualizados()
                 aviso_ok(f"✅ Asiento #{resto['id_origen']} dejado en uno solo: total {fmt_eur(resto['total'])}, falta {fmt_eur(resto['falta'])}.")
                 st.rerun()
 
@@ -751,6 +789,42 @@ quien_opera = st.session_state.get("rol_usuario", "Junta")
 if es_solo_lectura:
     st.info(f"👁️ **MODO SOLO LECTURA ({quien_opera})**: Puede consultar saldos, filtrar el Libro Diario y descargar informes oficiales en PDF o Excel. Las funciones de grabación y edición están deshabilitadas.")
 
+# Partidas y configuración se leen UNA vez por recarga y se reutilizan en
+# todas las pestañas (antes las partidas se pedían 6-7 veces por recarga).
+# No es caché entre recargas: al guardar algo o pulsar Refrescar, la
+# siguiente recarga las vuelve a leer de la base de datos.
+try:
+    _df_partidas_todas = leer_tabla_turso("SELECT id, tipo, nombre FROM partidas_personalizadas ORDER BY tipo, nombre")
+except Exception:
+    _df_partidas_todas = pd.DataFrame(columns=["id", "tipo", "nombre"])
+_PARTIDAS_POR_TIPO = {}
+for _tipo_p in ("Ingreso", "Gasto"):
+    _nombres_p = [str(n) for t, n in zip(_df_partidas_todas.get("tipo", []), _df_partidas_todas.get("nombre", [])) if t == _tipo_p] if not _df_partidas_todas.empty else []
+    if _nombres_p:
+        _PARTIDAS_POR_TIPO[_tipo_p] = [n for n in _nombres_p if partida_vinculada_palacio(_tipo_p, n)]
+    elif _tipo_p == "Ingreso":
+        _PARTIDAS_POR_TIPO[_tipo_p] = ["DH1 - Cuota de Hermanos", "EH2 - Otros donativos sin finalidad específica", "IH2 - Otros ingresos de actividades económicas"]
+    else:
+        _PARTIDAS_POR_TIPO[_tipo_p] = ["TH2 - Actividades de evangelización: catequesis y cultos", "TH3 - Actividades asistenciales sociales (Bolsa de Caridad)", "QH9 - Otros suministros y conservación"]
+
+def obtener_partidas_una_vez(tipo):
+    return list(_PARTIDAS_POR_TIPO.get(tipo, []))
+
+try:
+    _df_config_toda = leer_tabla_turso("SELECT clave, valor FROM config_sistema")
+except Exception:
+    _df_config_toda = pd.DataFrame(columns=["clave", "valor"])
+_CONFIG_SISTEMA = dict(zip(_df_config_toda.get("clave", []), _df_config_toda.get("valor", []))) if not _df_config_toda.empty else {}
+
+# El aviso de concurrencia se comprueba una vez por recarga y se reutiliza
+# en todos los formularios (antes eran 2 consultas por formulario).
+_BLOQUEO_EN_ESTA_RECARGA = {}
+
+def comprobar_bloqueo_una_vez(nombre_actual):
+    if nombre_actual not in _BLOQUEO_EN_ESTA_RECARGA:
+        _BLOQUEO_EN_ESTA_RECARGA[nombre_actual] = comprobar_bloqueo_concurrencia(nombre_actual)
+    return _BLOQUEO_EN_ESTA_RECARGA[nombre_actual]
+
 
 def mostrar_panel_respaldos(df_global):
     st.markdown("---")
@@ -758,8 +832,17 @@ def mostrar_panel_respaldos(df_global):
     if es_solo_lectura:
         st.caption("La copia integral y la restauración solo están disponibles para Mayordomía.")
     else:
-        st.download_button(label="📦 DESCARGAR BACKUP INTEGRAL (.ZIP CON TICKETS)", data=generar_backup_zip(), on_click=lambda: ejecutar_turso_http("INSERT OR REPLACE INTO config_sistema (clave, valor) VALUES ('ultima_copia_integral', ?)", (ahora_madrid().strftime("%Y-%m-%d"),)), file_name=f"Backup_Integral_Desamparados_{ahora_madrid().strftime('%d-%m-%Y_%H%M')}.zip", mime="application/zip", use_container_width=True)
-    st.download_button(label="📊 Exportar Solo Movimientos (.XLSX)", data=generar_excel(df_global), file_name=f"Movimientos_Mayordomia_{ahora_madrid().strftime('%d-%m-%Y')}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
+        boton_archivo_preparado(
+            "backup_integral", "📦 Preparar BACKUP INTEGRAL (.ZIP CON TICKETS)",
+            "⬇️ DESCARGAR BACKUP INTEGRAL (.ZIP CON TICKETS)",
+            generar_backup_zip, "Backup_Integral_Desamparados.zip",
+            "application/zip",
+            al_descargar=lambda: ejecutar_turso_http("INSERT OR REPLACE INTO config_sistema (clave, valor) VALUES ('ultima_copia_integral', ?)", (ahora_madrid().strftime("%Y-%m-%d"),)))
+    boton_archivo_preparado(
+        "movimientos_xlsx", "📊 Preparar Solo Movimientos (.XLSX)",
+        "⬇️ Exportar Solo Movimientos (.XLSX)",
+        lambda: generar_excel(df_global), "Movimientos_Mayordomia.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     with st.expander("⏪ Restaurar Base de Datos desde Backup (.ZIP)", expanded=False):
         st.warning("⚠️ Atención: Al restaurar un archivo .ZIP se reemplazarán todos los datos actuales por los de la copia.")
         zip_subido = st.file_uploader("Selecciona el archivo Backup_Integral (.zip):", type=["zip"], key="up_zip_restore", disabled=es_solo_lectura)
@@ -773,9 +856,13 @@ def mostrar_panel_respaldos(df_global):
                 except Exception as e:
                     st.error(f"Error al restaurar el backup: {e}")
     st.markdown("---")
-    df_pap = leer_tabla_turso("SELECT id, fecha, tipo, origen_destino, partida, concepto, importe FROM contabilidad WHERE eliminado = 1 ORDER BY id DESC")
-    with st.expander(f"🗑️ Papelera de Reciclaje ({len(df_pap)} apuntes borrados)", expanded=False):
-        if df_pap.empty:
+    with st.expander("🗑️ Papelera de Reciclaje", expanded=False):
+        # La papelera solo se consulta cuando se pide verla, no en cada recarga.
+        _ver_papelera = st.checkbox("Ver apuntes borrados", key="ver_papelera")
+        df_pap = leer_tabla_turso("SELECT id, fecha, tipo, origen_destino, partida, concepto, importe FROM contabilidad WHERE eliminado = 1 ORDER BY id DESC") if _ver_papelera else pd.DataFrame()
+        if not _ver_papelera:
+            st.caption("Marca «Ver apuntes borrados» para consultar la papelera.")
+        elif df_pap.empty:
             st.caption("La papelera está vacía.")
         else:
             for _, rp in df_pap.iterrows():
@@ -811,7 +898,7 @@ def dibujar_formulario_edicion_asiento(row, prefijo="diario"):
     ed_fec_d = c_ed1.date_input("Fecha:", value=_fecha_obj(r_edit.get('Fecha')), key=f"{_k}_fec_{id_a_editar}", format="DD/MM/YYYY")
     ed_fec = f"{ed_fec_d.isoformat()} {_hora_guardada(r_edit.get('Fecha'))}"
     ed_cue = c_ed1.selectbox("Cuenta:", ["Caja", "Banco"], index=0 if r_edit.get('Cuenta') == "Caja" else 1, key=f"{_k}_cue_{id_a_editar}")
-    p_t_op = obtener_partidas("Ingreso") if r_edit.get('Tipo') == "Ingreso" else obtener_partidas("Gasto")
+    p_t_op = obtener_partidas_una_vez("Ingreso") if r_edit.get('Tipo') == "Ingreso" else obtener_partidas_una_vez("Gasto")
     idx_p_op = p_t_op.index(r_edit.get('Partida')) if r_edit.get('Partida') in p_t_op else 0
     ed_par = c_ed1.selectbox("Partida:", p_t_op, index=idx_p_op, key=f"{_k}_par_{id_a_editar}")
     ed_prov = c_ed1.text_input("Proveedor / Hermano:", value=_texto_campo(r_edit.get('Proveedor', '')), key=f"{_k}_prov_{id_a_editar}")
@@ -901,7 +988,7 @@ def dibujar_formulario_edicion_asiento(row, prefijo="diario"):
                 cur.execute("UPDATE contabilidad SET fecha=?, origen_destino=?, partida=?, proveedor=?, forma_pago=?, num_factura=?, concepto=?, observaciones=?, importe=?, comprobante=?, pendiente=?, importe_liquidado=?, fecha_primer_pago=?, fecha_segundo_pago=?, pagos_fraccionados=? WHERE id=?", (ed_fec, ed_cue, ed_par, ed_prov.strip(), ed_pag, ed_fac.strip(), ed_con.strip(), _ed_obs_final, _ed_total, n_arc, 1 if _ed_falta > 0 else 0, _ed_liquidado, _ed_f1, _ed_f2, serializar_pagos(_ed_pagos_final), id_a_editar))
             conn.commit(); conn.sync()
             registrar_auditoria(quien_opera, "EDITAR ASIENTO", f"Asiento #{id_a_editar}: total {float(r_edit.get('Importe (€)')):.2f} € → {_ed_total:.2f} €, liquidado {_ed_liquidado:.2f} €, pendiente {_ed_falta:.2f} €; concepto «{str(r_edit.get('Concepto'))[:40]}» → «{ed_con.strip()[:40]}»")
-            st.cache_data.clear()
+            datos_actualizados()
             for _k_pdf in list(st.session_state.keys()):
                 if str(_k_pdf).startswith(("pdf_recibo_", "pdf_listo_")) and str(_k_pdf).endswith(f"_{id_a_editar}"):
                     st.session_state.pop(_k_pdf, None)
@@ -1013,7 +1100,7 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
                         except ValueError as _e_pago:
                             st.error(str(_e_pago))
                         else:
-                            st.cache_data.clear()
+                            datos_actualizados()
                             aviso_ok(f"✅ {_ordinal_pago(_n_siguiente)} {_sust_btn} añadido al asiento #{r_id}: liquidado {fmt_eur(_liq_nuevo)}" + (f", falta {fmt_eur(_falta_nueva)}." if _falta_nueva > 0 else ", ya está liquidado del todo, sin crear otro asiento."))
                             st.rerun()
                 if cd.button("🟢 Pagar/cobrar todo lo que falta", key=f"{prefijo}_liq_{r_id}", use_container_width=True, disabled=es_solo_lectura):
@@ -1022,14 +1109,14 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
                     except ValueError as _e_liq:
                         st.error(str(_e_liq))
                     else:
-                        st.cache_data.clear()
+                        datos_actualizados()
                         aviso_ok(f"✅ Asiento #{r_id} liquidado del todo, sin crear otro asiento.")
                         st.rerun()
             elif str(r_con or "").strip().endswith("(resto pendiente)") and buscar_asiento_original_parcial(globals().get("df_global"), row) is not None:
                 # Parcial antiguo ya pagado en dos asientos (ej. el #39): unirlos.
                 if cd.button("🧩 Unir con el asiento original en uno solo", key=f"{prefijo}_unir_{r_id}", use_container_width=True, disabled=es_solo_lectura):
                     if unir_resto_con_original(row, globals().get("df_global")):
-                        st.cache_data.clear()
+                        datos_actualizados()
                         aviso_ok("✅ Dejado en un solo asiento. El apunte-resto ha ido a la papelera, por si hubiera que recuperarlo.")
                         st.rerun()
                     else:
@@ -1049,7 +1136,7 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
                     borrar_registro(r_id)
                     registrar_auditoria(quien_opera, "BORRADO ASIENTO", f"Eliminado asiento #{r_id} ({r_par}: {r_imp:.2f}€)")
                     st.session_state.pop("confirmar_eliminar_asiento", None)
-                    st.cache_data.clear(); st.rerun()
+                    datos_actualizados(); st.rerun()
                 if ce2.button("Cancelar", key=f"{prefijo}_del_no_{r_id}", use_container_width=True):
                     st.session_state.pop("confirmar_eliminar_asiento", None); st.rerun()
             if _editando_este and not es_solo_lectura:
@@ -1082,7 +1169,7 @@ def dibujar_formulario_edicion_traspaso(row):
             ejecutar_turso_http("UPDATE traspasos_internos SET fecha=?, origen=?, destino=?, importe=?, concepto=? WHERE id=?", (ed_t_fec, ed_t_ori, ed_t_des, float(ed_t_imp), ed_t_con.strip(), id_t_ed))
             registrar_auditoria(quien_opera, "EDITAR TRASPASO", f"Traspaso #{id_t_ed}: {float(rt.get('importe')):.2f} € → {float(ed_t_imp):.2f} €")
             st.session_state.pop("traspaso_en_edicion", None)
-            st.cache_data.clear()
+            datos_actualizados()
             aviso_ok(f"✅ Traspaso #{id_t_ed} actualizado.")
             st.rerun()
 
@@ -1121,7 +1208,7 @@ def dibujar_tabla_traspasos(df_t):
                     st.session_state.pop("confirmar_eliminar_traspaso", None)
                     if st.session_state.get("traspaso_en_edicion") == t_id:
                         st.session_state.pop("traspaso_en_edicion", None)
-                    st.cache_data.clear()
+                    datos_actualizados()
                     aviso_ok(f"✅ Traspaso #{t_id} eliminado.")
                     st.rerun()
                 if ctb2.button("Cancelar", key=f"btn_dl_trasp_no_{t_id}", use_container_width=True):
@@ -1130,11 +1217,15 @@ def dibujar_tabla_traspasos(df_t):
                 dibujar_formulario_edicion_traspaso(row)
 
 conn = conectar_bd()
-for _col_nueva in ("observaciones TEXT DEFAULT ''", "importe_liquidado REAL", "fecha_primer_pago TEXT DEFAULT ''", "fecha_segundo_pago TEXT DEFAULT ''", "pagos_fraccionados TEXT DEFAULT ''"):
-    try:
-        ejecutar_turso_http(f"ALTER TABLE contabilidad ADD COLUMN {_col_nueva}")
-    except Exception:
-        pass  # Ya existe: no se toca ningún dato.
+# Las columnas nuevas solo se comprueban la primera vez de la sesión,
+# no en cada recarga (eran 5 consultas por toque).
+if "columnas_comprobadas" not in st.session_state:
+    for _col_nueva in ("observaciones TEXT DEFAULT ''", "importe_liquidado REAL", "fecha_primer_pago TEXT DEFAULT ''", "fecha_segundo_pago TEXT DEFAULT ''", "pagos_fraccionados TEXT DEFAULT ''"):
+        try:
+            ejecutar_turso_http(f"ALTER TABLE contabilidad ADD COLUMN {_col_nueva}")
+        except Exception:
+            pass  # Ya existe: no se toca ningún dato.
+    st.session_state["columnas_comprobadas"] = True
 df_global = leer_tabla_turso("SELECT id, fecha as 'Fecha', tipo as 'Tipo', origen_destino as 'Cuenta', partida as 'Partida', COALESCE(proveedor, '') as 'Proveedor', COALESCE(num_factura, '') as 'Nº Factura', concepto as 'Concepto', COALESCE(observaciones, '') as 'Observaciones', forma_pago as 'Forma Pago', importe as 'Importe (€)', comprobante as 'Comprobante', CAST(COALESCE(pendiente, 0) AS INTEGER) as 'Pendiente', COALESCE(importe_liquidado, -1) as '_liquidado_guardado', COALESCE(fecha_primer_pago, '') as 'Fecha 1er pago', COALESCE(fecha_segundo_pago, '') as 'Fecha 2º pago', COALESCE(pagos_fraccionados, '') as '_pagos_guardados' FROM contabilidad WHERE CAST(COALESCE(eliminado, 0) AS INTEGER) = 0 ORDER BY id DESC")
 ALIAS_PARTIDAS_ANTIGUAS = {
     "LH1 - Mantenimiento y Suministros": "QH9 - Otros suministros y conservación",
@@ -1172,7 +1263,8 @@ if "usr_activo" not in st.session_state:
     st.session_state.usr_activo = quien_opera
 
 # Leemos los traspasos de fondos directamente desde la nube
-df_traspasos_calc = leer_tabla_turso("SELECT origen, destino, importe FROM traspasos_internos")
+df_traspasos_todos = leer_tabla_turso("SELECT id, fecha, origen, destino, importe, concepto FROM traspasos_internos")
+df_traspasos_calc = df_traspasos_todos
 if df_traspasos_calc.empty:
     df_traspasos_calc = pd.DataFrame(columns=['origen', 'destino', 'importe'])
 
@@ -1231,10 +1323,7 @@ with _hc3:
         # no hay que volver a meter la contraseña. Lo escrito en un
         # formulario sin guardar se mantiene en la sesión salvo la foto
         # elegida en un selector de archivo, que Streamlit no conserva.
-        st.cache_data.clear()
-        for _k_ref in list(st.session_state.keys()):
-            if str(_k_ref).startswith(("pdf_recibo_", "pdf_listo_", "img_lista_")):
-                st.session_state.pop(_k_ref, None)
+        datos_actualizados()
         aviso_ok("🔄 Datos actualizados. Sigues dentro, sin volver a meter la contraseña.")
         st.rerun()
     st.caption("Actualiza los datos sin salir.")
@@ -1272,7 +1361,7 @@ if modo_movil:
     st.markdown("#### ⚡ Apunte Rápido desde Móvil")
     m_tipo = st.radio("Operación:", ["Gasto", "Ingreso"], horizontal=True, key="m_tipo")
     m_cuenta = st.radio("Cuenta:", ["Caja", "Banco"], horizontal=True, key="m_cuenta")
-    m_partida = st.selectbox("Concepto / Partida:", obtener_partidas(m_tipo), key="m_part")
+    m_partida = st.selectbox("Concepto / Partida:", obtener_partidas_una_vez(m_tipo), key="m_part")
     m_pago = st.selectbox("Forma de Pago:", ["Efectivo", "Tarjeta / TPV Físico"] if m_cuenta == "Caja" else ["Transferencia Bancaria", "Domiciliación Bancaria", "Cargo / Comisión Bancaria"], key="m_pago")
     m_proveedor = st.text_input("Proveedor / Hermano (Opcional):", placeholder="Ej: Cerería Bellido / Manuel García", key="m_prov")
     m_factura = st.text_input("Nº Ticket / Factura (Opcional):", placeholder="Ej: F-2026/104", key="m_fac")
@@ -1298,7 +1387,7 @@ if modo_movil:
         m_liquidado = m_importe
     m_foto = st.file_uploader("📸 Hacer Foto al Ticket / Recibo:", type=["png", "jpg", "jpeg", "pdf"], key="m_foto", disabled=es_solo_lectura)
 
-    bloqueo_movil = comprobar_bloqueo_concurrencia(st.session_state.get("usr_activo", "Usuario"))
+    bloqueo_movil = comprobar_bloqueo_una_vez(st.session_state.get("usr_activo", "Usuario"))
     if bloqueo_movil:
         st.warning(bloqueo_movil)
         st.button("🔒 GUARDADO DESACTIVADO POR CONCURRENCIA", disabled=True, use_container_width=True)
@@ -1337,7 +1426,7 @@ if modo_movil:
                 conn.commit(); conn.sync()
                 for _k in ("m_prov", "m_fac", "m_con", "m_obs", "m_imp", "m_liquidado", "m_parcial", "m_detalle", "m_cantidad", "m_precio", "m_foto"):
                     st.session_state.pop(_k, None)
-                st.cache_data.clear()
+                datos_actualizados()
                 aviso_ok("✅ Asiento parcial registrado en un solo asiento: lo liquidado mueve el saldo y lo que falta queda pendiente en el mismo asiento." if m_es_parcial else "✅ Apunte registrado correctamente."); st.rerun()
     st.markdown("---")
     with st.expander("🍻 Cierre rápido de La Taskilla Sixtina", expanded=False):
@@ -1354,7 +1443,7 @@ if modo_movil:
             if _tm_gas > 0:
                 _cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Gasto', 'Caja', 'QH9 - Otros suministros y conservación', '', '', ?, 'Efectivo', ?, '', 0, 0)", (_fecha, f"Gastos Taskilla {_tm_acto}", _tm_gas))
             _conn.commit(); _conn.sync(); registrar_auditoria(quien_opera, "CIERRE TASKILLA MÓVIL", f"{_tm_acto}: efectivo {_tm_ef:.2f} €, tarjeta {_tm_tpv:.2f} €, gastos {_tm_gas:.2f} €")
-            st.cache_data.clear(); aviso_ok("✅ Cierre de La Taskilla asentado."); st.rerun()
+            datos_actualizados(); aviso_ok("✅ Cierre de La Taskilla asentado."); st.rerun()
     st.markdown("##### 🕒 Últimos 5 movimientos")
     if not df_global.empty:
         for _, r_m in df_global.head(5).iterrows():
@@ -1385,8 +1474,7 @@ if st.session_state.get("mensaje_ok"):
     st.toast("Hecho correctamente", icon="✅")
 if not es_solo_lectura:
     try:
-        _df_copia = leer_tabla_turso("SELECT valor FROM config_sistema WHERE clave = 'ultima_copia_integral'")
-        _ult_copia = str(_df_copia.iloc[0]["valor"])[:10] if not _df_copia.empty else ""
+        _ult_copia = str(_CONFIG_SISTEMA.get("ultima_copia_integral", ""))[:10]
         _dias_copia = (date.today() - date.fromisoformat(_ult_copia)).days if _ult_copia else 999
     except Exception:
         _ult_copia, _dias_copia = "", 999
@@ -1410,7 +1498,7 @@ def procesar_panel_remesas(archivo_excel):
         st.error("Faltan columnas obligatorias. La remesa debe tener: Referencia, Hermano, Importe, Vencimiento y Estado.")
         return
     st.dataframe(fmt_tabla_eur(df_r), use_container_width=True, hide_index=True)
-    partida_remesa = st.selectbox("Partida para las cuotas de la remesa:", obtener_partidas("Ingreso"), key="partida_remesa")
+    partida_remesa = st.selectbox("Partida para las cuotas de la remesa:", obtener_partidas_una_vez("Ingreso"), key="partida_remesa")
     referencias_existentes = set()
     if not df_global.empty and "Nº Factura" in df_global.columns:
         referencias_existentes = {str(x).strip() for x in df_global["Nº Factura"].dropna() if str(x).strip()}
@@ -1445,7 +1533,7 @@ def procesar_panel_remesas(archivo_excel):
         st.warning(f"Referencias ya registradas o repetidas, se omitirán: {', '.join(duplicadas)}")
     st.caption(f"Cuotas nuevas listas para importar: {len(filas)} · Total: {fmt_eur(sum(f[3] for f in filas))}. El IBAN no se guarda en la contabilidad.")
     if st.button("🏦 Importar cuotas pagadas de la remesa", use_container_width=True, disabled=es_solo_lectura or bool(errores) or not filas, key="btn_importar_remesa"):
-        if comprobar_bloqueo_concurrencia(quien_opera):
+        if comprobar_bloqueo_una_vez(quien_opera):
             st.warning("Otro usuario está operando en este momento. Espera unos segundos.")
             return
         registrar_presencia_usuario(quien_opera, "Importación Remesa")
@@ -1457,7 +1545,7 @@ def procesar_panel_remesas(archivo_excel):
             )
         conn_r.commit(); conn_r.sync()
         registrar_auditoria(quien_opera, "IMPORTACIÓN REMESA", f"Importadas {len(filas)} cuotas por {fmt_eur(sum(f[3] for f in filas))}")
-        st.cache_data.clear()
+        datos_actualizados()
         st.success(f"Remesa importada: {len(filas)} cuotas.")
         st.rerun()
 
@@ -1472,7 +1560,7 @@ with p_reg:
         tipo = st.radio("Tipo de Apunte:", ["Ingreso", "Gasto"], horizontal=True, key=f"reg_tipo_{_fv}")
         cuenta = st.radio("Destino / Origen del dinero:", ["Caja", "Banco"], horizontal=True, key=f"reg_cuenta_{_fv}")
         forma_pago = st.selectbox("Forma o Canal de Pago:", ["Efectivo", "Tarjeta / TPV Físico"] if cuenta == "Caja" else ["Tarjeta / TPV", "Transferencia Bancaria", "Domiciliación Bancaria", "Cargo / Comisión Bancaria"], key=f"reg_pago_{_fv}")
-        partida = st.selectbox("Concepto General o Partida:", obtener_partidas(tipo), key=f"reg_partida_{_fv}")
+        partida = st.selectbox("Concepto General o Partida:", obtener_partidas_una_vez(tipo), key=f"reg_partida_{_fv}")
     with c_r2:
         if not df_global.empty:
             s_provs = df_global['Proveedor'].dropna().str.strip()
@@ -1528,7 +1616,7 @@ with p_reg:
 
     up_file = st.file_uploader("📷 Adjuntar foto del Ticket o Recibo (Opcional):", type=["png", "jpg", "jpeg", "pdf"], key=f"reg_file_{_fv}", disabled=es_solo_lectura)
 
-    bloqueo_msg = comprobar_bloqueo_concurrencia(quien_opera)
+    bloqueo_msg = comprobar_bloqueo_una_vez(quien_opera)
     if bloqueo_msg:
         st.warning(bloqueo_msg)
         st.button("🔒 GUARDADO DESACTIVADO TEMPORALMENTE", disabled=True, use_container_width=True)
@@ -1569,7 +1657,7 @@ with p_reg:
                     registrar_auditoria(quien_opera, "NUEVO ASIENTO", f"{tipo} de {float(importe):.2f} € en {cuenta} ({partida} - {concepto[:40]})")
                     _mensaje_ok = "✅ Asiento grabado correctamente."
                 st.session_state["form_registro_version"] = _fv + 1
-                st.cache_data.clear()
+                datos_actualizados()
                 aviso_ok(_mensaje_ok); st.rerun()
 
     st.markdown("---")
@@ -1582,17 +1670,17 @@ with p_reg:
             tsk_efectivo = st.number_input("Total cobrado en EFECTIVO (€):", min_value=0.0, step=5.0, format="%.2f", key=f"tsk_efec_{_tkv}")
             tsk_tarjeta = st.number_input("Total cobrado por TARJETA / TPV (€):", min_value=0.0, step=5.0, format="%.2f", key=f"tsk_tarj_{_tkv}")
         with ct2:
-            p_ing_disp = obtener_partidas("Ingreso")
+            p_ing_disp = obtener_partidas_una_vez("Ingreso")
             idx_tsk_i = next((i for i, p in enumerate(p_ing_disp) if p.startswith("IH2") or p.startswith("EH3")), 0)
             tsk_part_ing = st.selectbox("Partida oficial para Ingresos Ambigú:", p_ing_disp, index=idx_tsk_i, key=f"tsk_pi_{_tkv}")
             tsk_gastos = st.number_input("Gastos menores pagados de caja (€) (Hielo, pan...):", min_value=0.0, step=1.0, format="%.2f", key=f"tsk_gas_{_tkv}")
-            p_gas_disp = obtener_partidas("Gasto")
+            p_gas_disp = obtener_partidas_una_vez("Gasto")
             idx_tsk_g = next((i for i, p in enumerate(p_gas_disp) if p.startswith("LH1") or p.startswith("SH")), 0)
             tsk_part_gas = st.selectbox("Partida oficial para Gastos Menores:", p_gas_disp, index=idx_tsk_g, key=f"tsk_pg_{_tkv}")
             
         tsk_foto = st.file_uploader("📸 Adjuntar foto de la Hoja de Arqueo rellena (Opcional):", type=["png", "jpg", "jpeg", "pdf"], key=f"tsk_foto_{_tkv}", disabled=es_solo_lectura)
         
-        bloqueo_tsk = comprobar_bloqueo_concurrencia(quien_opera)
+        bloqueo_tsk = comprobar_bloqueo_una_vez(quien_opera)
         if bloqueo_tsk:
             st.warning(bloqueo_tsk)
             st.button("🔒 GUARDADO DESACTIVADO TEMPORALMENTE", disabled=True, use_container_width=True, key="tsk_lock")
@@ -1622,7 +1710,7 @@ with p_reg:
                     conn.commit(); conn.sync()
                     registrar_auditoria(quien_opera, "CIERRE TASKILLA", f"Arqueo {desc_acto} (Efec: {float(tsk_efectivo):.2f} €, Tarj: {float(tsk_tarjeta):.2f} €, Gas: {float(tsk_gastos):.2f} €)")
                     st.session_state["form_taskilla_version"] = _tkv + 1
-                    st.cache_data.clear()
+                    datos_actualizados()
                     aviso_ok("✅ Cierre de La Taskilla Sixtina asentado en caja y banco."); st.rerun()
 
     with st.expander("🏦 Importar Remesa de Cuotas desde Excel del Banco (.xlsx / .xls)", expanded=False):
@@ -1630,7 +1718,11 @@ with p_reg:
         df_plantilla = pd.DataFrame([
             {"Referencia": "REM-2026-001", "Hermano": "Manuel García López", "IBAN": "ES0000000000000000000000", "Importe": 35.00, "Vencimiento": "05/11/2026", "Estado": "Pagado"}
         ])
-        st.download_button(label="📥 Descargar Plantilla Excel de Ejemplo (.xlsx)", data=generar_excel(df_plantilla), file_name="Plantilla_Remesa_Ejemplo.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        boton_archivo_preparado(
+            "plantilla_remesa", "📥 Preparar Plantilla Excel de Ejemplo (.xlsx)",
+            "⬇️ Descargar Plantilla Excel de Ejemplo (.xlsx)",
+            lambda: generar_excel(df_plantilla), "Plantilla_Remesa_Ejemplo.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         archivo_excel = st.file_uploader("Seleccionar archivo Excel de remesa bancaria:", type=["xlsx", "xls"], key="up_remesa_banco", disabled=es_solo_lectura)
         if archivo_excel is not None:
             procesar_panel_remesas(archivo_excel)
@@ -1645,7 +1737,7 @@ with p_reg:
         t_importe = st.number_input("Cantidad a traspasar (€):", value=0.0, step=10.0, format="%.2f", key=f"t_imp_{_tv}")
         t_concepto = st.text_input("Motivo o nota del traspaso:", value="Traspaso interno de fondos para necesidades de caja", key=f"t_con_{_tv}")
 
-        bloqueo_traspaso = comprobar_bloqueo_concurrencia(quien_opera)
+        bloqueo_traspaso = comprobar_bloqueo_una_vez(quien_opera)
         if bloqueo_traspaso:
             st.warning(bloqueo_traspaso)
             st.button("🔒 TRASPASO DESACTIVADO TEMPORALMENTE", disabled=True, use_container_width=True)
@@ -1660,7 +1752,7 @@ with p_reg:
                 conn.commit(); conn.sync()
                 registrar_auditoria(quien_opera, "NUEVO TRASPASO", f"{t_origen} → {t_destino}: {float(t_importe):.2f} € ({t_concepto.strip()[:60]})")
                 st.session_state["form_traspaso_version"] = _tv + 1
-                st.cache_data.clear()
+                datos_actualizados()
                 st.success("¡Traspaso interno asentado en las cuentas!"); st.rerun()
     st.markdown("---")
     with st.expander("📋 Importar Borrador de Mayordomía desde Excel (Pasar Hojas de Papel en Bloque)", expanded=False):
@@ -1677,16 +1769,16 @@ with p_reg:
             "Forma_Pago": "Efectivo",
             "Importe": 25.00
         }])
-        buf_pb = io.BytesIO()
-        with pd.ExcelWriter(buf_pb, engine="openpyxl") as writer:
-            df_plantilla_borrador.to_excel(writer, index=False, sheet_name="Borrador_Mayordomia")
-        st.download_button(
-            label="📥 Descargar Plantilla Excel para Borrador de Mayordomía",
-            data=buf_pb.getvalue(),
-            file_name="Plantilla_Borrador_Mayordomia.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            use_container_width=True
-        )
+        def _generar_plantilla_borrador():
+            buf_pb = io.BytesIO()
+            with pd.ExcelWriter(buf_pb, engine="openpyxl") as writer:
+                df_plantilla_borrador.to_excel(writer, index=False, sheet_name="Borrador_Mayordomia")
+            return buf_pb.getvalue()
+        boton_archivo_preparado(
+            "plantilla_borrador", "📥 Preparar Plantilla Excel para Borrador de Mayordomía",
+            "⬇️ Descargar Plantilla Excel para Borrador de Mayordomía",
+            _generar_plantilla_borrador, "Plantilla_Borrador_Mayordomia.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
         excel_borrador = st.file_uploader("Subir archivo Excel del borrador cumplimentado (.xlsx):", type=["xlsx"], key="up_excel_borrador", disabled=es_solo_lectura)
         if excel_borrador is not None:
@@ -1694,7 +1786,7 @@ with p_reg:
                 df_b = pd.read_excel(excel_borrador).dropna(how="all")
                 st.dataframe(fmt_tabla_eur(df_b), use_container_width=True, hide_index=True)
                 if st.button(f"🚀 Volcar {len(df_b)} apuntes del borrador a la Contabilidad", use_container_width=True, key="btn_volcar_borrador", disabled=es_solo_lectura):
-                    if comprobar_bloqueo_concurrencia(quien_opera):
+                    if comprobar_bloqueo_una_vez(quien_opera):
                         st.warning("Otro usuario está operando en este momento. Espera unos segundos.")
                     else:
                         registrar_presencia_usuario(quien_opera, "Importación Borrador Excel")
@@ -1707,7 +1799,7 @@ with p_reg:
                                 tipo_tmp = str(fila.get("Tipo (Ingreso/Gasto)", "")).strip().capitalize()
                                 cuenta_tmp = str(fila.get("Cuenta (Caja/Banco)", "")).strip().capitalize()
                                 partida_tmp = str(fila.get("Partida", "")).strip()
-                                if imp_tmp <= 0 or tipo_tmp not in ("Ingreso", "Gasto") or cuenta_tmp not in ("Caja", "Banco") or partida_tmp not in obtener_partidas(tipo_tmp):
+                                if imp_tmp <= 0 or tipo_tmp not in ("Ingreso", "Gasto") or cuenta_tmp not in ("Caja", "Banco") or partida_tmp not in obtener_partidas_una_vez(tipo_tmp):
                                     errores_importacion.append(n_fila)
                                 else:
                                     filas_validadas.append(fila)
@@ -1756,7 +1848,7 @@ with p_reg:
                             insertados += 1
                         conn.commit(); conn.sync()
                         registrar_auditoria(quien_opera, "IMPORTACIÓN BORRADOR EXCEL", f"Importados {insertados} apuntes desde borrador Excel")
-                        st.cache_data.clear()
+                        datos_actualizados()
                         st.success(f"¡{insertados} apuntes grabados correctamente!")
                         st.rerun()
             except Exception as e:
@@ -1823,8 +1915,21 @@ with p_fil:
                 st.caption(f"Lo que falta por cobrar/pagar no está incluido en los totales liquidados: ingresos {fmt_eur(v_ing_pen)} · gastos {fmt_eur(v_gas_pen)}")
         cb1, cb2 = st.columns(2)
         subtitulo_pdf = f"Filtro ({f_cuenta} | {f_tipo})" + (" - Agrupado por Conceptos" if agrupar_conceptos else "")
-        with cb1: st.download_button(label="👑 Imprimir Extracto Horizontal en PDF", data=generar_pdf_resumen(df_f, subtitulo_pdf, agrupar=agrupar_conceptos), file_name="Extracto_Horizontal_Desamparados.pdf", mime="application/pdf", use_container_width=True)
-        with cb2: st.download_button(label="📊 Exportar Tabla a Excel (.xlsx)", data=generar_excel(df_f, agrupar=agrupar_conceptos), file_name="Contabilidad_Desamparados.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)        
+        # Firma de los filtros: si cambian, lo preparado antes no se ofrece.
+        _firma_extracto = __import__("hashlib").sha1(repr((f_cuenta, f_tipo, f_pago, tuple(f_partidas), f_proveedor, f_texto, str(r_fechas), agrupar_conceptos, len(df_f), round(float(df_f['Liquidado (€)'].sum()), 2))).encode()).hexdigest()[:10]
+        with cb1:
+            boton_archivo_preparado(
+                f"extracto_pdf_{_firma_extracto}", "👑 Preparar Extracto Horizontal en PDF",
+                "⬇️ Imprimir Extracto Horizontal en PDF",
+                lambda: generar_pdf_resumen(df_f, subtitulo_pdf, agrupar=agrupar_conceptos),
+                "Extracto_Horizontal_Desamparados.pdf", "application/pdf")
+        with cb2:
+            boton_archivo_preparado(
+                f"extracto_xlsx_{_firma_extracto}", "📊 Preparar Tabla a Excel (.xlsx)",
+                "⬇️ Exportar Tabla a Excel (.xlsx)",
+                lambda: generar_excel(df_f, agrupar=agrupar_conceptos),
+                "Contabilidad_Desamparados.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         # Solo para dibujar el listado: los fraccionados sin liquidar ya
         # están arriba en «Pendientes de pago/cobro» y no se repiten aquí.
         # df_f queda intacto, así que totales, filtros y Excel/PDF siguen
@@ -1849,7 +1954,7 @@ with p_fil:
     st.markdown("---")
 
     st.markdown("#### 🔄 Auditoría de Movimientos Internos de Tesorería")
-    df_t_vista = leer_tabla_turso("SELECT id, fecha, origen, destino, importe, concepto FROM traspasos_internos")
+    df_t_vista = df_traspasos_todos
     with st.expander(f"📋 Ver Historial de Traspasos Internos de Fondos ({len(df_t_vista)} movimientos registrados)", expanded=False):
         dibujar_tabla_traspasos(df_t_vista)
 with p_pre:
@@ -1860,7 +1965,7 @@ with p_pre:
     with col_p1:
         st.markdown("**Asignar Presupuesto Anual**")
         p_tipo_sel = st.radio("Tipo de Partida:", ["Ingreso", "Gasto"], horizontal=True, key="pres_tipo")
-        p_sel = st.selectbox("Seleccione Partida:", obtener_partidas(p_tipo_sel), key="pres_part")
+        p_sel = st.selectbox("Seleccione Partida:", obtener_partidas_una_vez(p_tipo_sel), key="pres_part")
         val_actual_p = float(dict_pres.get(p_sel, 0.0))
         nuevo_pres = st.number_input("Presupuesto Asignado (€):", min_value=0.0, value=val_actual_p, step=50.0, format="%.2f")
         if st.button("💾 Fijar Presupuesto", use_container_width=True, disabled=es_solo_lectura):
@@ -1868,7 +1973,7 @@ with p_pre:
             cur.execute("INSERT OR REPLACE INTO presupuestos (partida, tipo, importe_presupuestado) VALUES (?, ?, ?)", (p_sel, p_tipo_sel, nuevo_pres))
             conn.commit(); conn.sync()
             registrar_auditoria(quien_opera, "PRESUPUESTO", f"{p_tipo_sel} {p_sel}: {float(nuevo_pres):.2f} €")
-            st.cache_data.clear()
+            datos_actualizados()
             st.success("Presupuesto actualizado."); st.rerun()
         st.markdown("---")
         st.markdown("**🔒 Cierre de Ejercicio Anual**")
@@ -1891,7 +1996,7 @@ with p_pre:
                 cur.execute("DELETE FROM traspasos_internos")
                 conn.commit(); conn.sync()
                 registrar_auditoria(quien_opera, "CIERRE ANUAL", f"Cerrado ejercicio {anio_cierre}; saldo traspasado caja {s_caja:.2f} €, banco {s_banco:.2f} €")
-                st.cache_data.clear()
+                datos_actualizados()
                 st.rerun()
             else:
                 st.error("No hay apuntes que cerrar.")
@@ -1905,7 +2010,7 @@ with p_pre:
             icono_t = "📈" if tipo_comp == "Ingreso" else "📉"
             datos_comp = list()
             tot_p, tot_e = 0.0, 0.0
-            todas_partidas = obtener_partidas(tipo_comp)
+            todas_partidas = obtener_partidas_una_vez(tipo_comp)
             for part in todas_partidas:
                 cod_p = str(part).split(" - ")[0].strip()
                 pres_directo = float(dict_pres.get(part, 0.0))
@@ -1961,9 +2066,18 @@ with p_pre:
                             st.dataframe(_tabla_ver, use_container_width=True, hide_index=True)
                 c_pdf, c_ex, c_gr = st.columns((1, 1, 1.5))
                 with c_pdf:
-                    st.download_button(f"📄 PDF {tipo_comp}s", data=generar_pdf_presupuesto(df_tot, tipo_comp), file_name=f"Presupuestos_{tipo_comp}s.pdf", mime="application/pdf", key=f"btn_pdf_{tipo_comp}", use_container_width=True)
+                    boton_archivo_preparado(
+                        f"presupuesto_pdf_{tipo_comp}", f"📄 Preparar PDF {tipo_comp}s",
+                        f"⬇️ PDF {tipo_comp}s",
+                        lambda df_tot=df_tot, tipo_comp=tipo_comp: generar_pdf_presupuesto(df_tot, tipo_comp),
+                        f"Presupuestos_{tipo_comp}s.pdf", "application/pdf")
                 with c_ex:
-                    st.download_button(f"📥 Excel {tipo_comp}s", data=generar_excel(df_tot), file_name=f"Presupuestos_{tipo_comp}s.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key=f"btn_ex_{tipo_comp}", use_container_width=True)
+                    boton_archivo_preparado(
+                        f"presupuesto_xlsx_{tipo_comp}", f"📥 Preparar Excel {tipo_comp}s",
+                        f"⬇️ Excel {tipo_comp}s",
+                        lambda df_tot=df_tot: generar_excel(df_tot),
+                        f"Presupuestos_{tipo_comp}s.xlsx",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                 with st.expander(f"📊 Ver Gráfico de {tipo_comp}s", expanded=False):
                     st.bar_chart(df_comp.set_index("Partida")[["Presupuestado (€)", "Ejecutado (€)"]])
 
@@ -1991,18 +2105,37 @@ with p_pre:
         _ci3.metric("Diferencia ingreso", _v(_dif_ing))
         st.caption("Diferencia gasto = presupuestado − gastado (positivo: aún queda margen; negativo: gasto superado). Diferencia ingreso = ingresado − presupuestado (positivo: ya se ha superado lo previsto). Solo cuenta lo liquidado de cada asiento; lo que falta de un parcial no cuenta hasta pagarlo/cobrarlo.")
 
-        st.download_button(label="👑 IMPRIMIR INFORME PRESUPUESTARIO GLOBAL (CABILDO GENERAL - PDF)", data=generar_pdf_presupuesto_global(tablas_tot["Ingreso"], tablas_tot["Gasto"]), file_name="Informe_Presupuestario_Global_Cabildo.pdf", mime="application/pdf", use_container_width=True)
+        boton_archivo_preparado(
+            "informe_cabildo_pdf", "👑 Preparar INFORME PRESUPUESTARIO GLOBAL (CABILDO GENERAL - PDF)",
+            "⬇️ IMPRIMIR INFORME PRESUPUESTARIO GLOBAL (CABILDO GENERAL - PDF)",
+            lambda: generar_pdf_presupuesto_global(tablas_tot["Ingreso"], tablas_tot["Gasto"]),
+            "Informe_Presupuestario_Global_Cabildo.pdf", "application/pdf")
         st.markdown("---")
         with st.expander("⛪ Impreso oficial de rendición de cuentas (Archidiócesis de Sevilla)", expanded=False):
             st.caption("Reproduce el impreso oficial de Administración General: resumen, desglose de gastos e ingresos, estado financiero a 31 de diciembre y Anexo I, con el logotipo de la Archidiócesis arriba a la derecha y sin escudo ni marca de agua de la hermandad. El Anexo I sale en blanco para rellenarlo a mano (subsidio del sacerdote, compra/venta de bienes patrimoniales y préstamos). Los datos de cabecera se toman de Configuración > Datos Legales y Canónicos.")
-            df_r3, df_d8, excel_arz, pdf_arz_agrupado, pdf_arz_desarrollado = generar_informe_arzobispado(df_global, dict_pres)
+            # En pantalla solo las tablas; el Excel y los PDF del impreso
+            # oficial se fabrican cuando se preparan para descargar.
+            df_r3, df_d8 = generar_informe_arzobispado(df_global, dict_pres, solo_tablas=True)[:2]
             cp_arz1, cp_arz2, cp_arz3 = st.columns(3)
             with cp_arz1:
-                st.download_button(label="📄 PDF Resumen (impreso oficial, pág. 1)", data=pdf_arz_agrupado, file_name=f"Palacio_Resumen_Cuentas_{date.today().year}.pdf", mime="application/pdf", use_container_width=True)
+                boton_archivo_preparado(
+                    "palacio_resumen_pdf", "📄 Preparar PDF Resumen (impreso oficial, pág. 1)",
+                    "⬇️ PDF Resumen (impreso oficial, pág. 1)",
+                    lambda: generar_informe_arzobispado(df_global, dict_pres)[3],
+                    f"Palacio_Resumen_Cuentas_{date.today().year}.pdf", "application/pdf")
             with cp_arz2:
-                st.download_button(label="📑 PDF Impreso oficial completo (5 págs.)", data=pdf_arz_desarrollado, file_name=f"Palacio_Rendicion_Cuentas_{date.today().year}.pdf", mime="application/pdf", use_container_width=True)
+                boton_archivo_preparado(
+                    "palacio_completo_pdf", "📑 Preparar PDF Impreso oficial completo (5 págs.)",
+                    "⬇️ PDF Impreso oficial completo (5 págs.)",
+                    lambda: generar_informe_arzobispado(df_global, dict_pres)[4],
+                    f"Palacio_Rendicion_Cuentas_{date.today().year}.pdf", "application/pdf")
             with cp_arz3:
-                st.download_button(label="📊 Excel Oficial Palacio (Letras)", data=excel_arz, file_name=f"Cuentas_Palacio_Arzobispal_Sevilla_{date.today().year}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
+                boton_archivo_preparado(
+                    "palacio_excel", "📊 Preparar Excel Oficial Palacio (Letras)",
+                    "⬇️ Excel Oficial Palacio (Letras)",
+                    lambda: generar_informe_arzobispado(df_global, dict_pres)[2],
+                    f"Cuentas_Palacio_Arzobispal_Sevilla_{date.today().year}.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
             st.markdown("**1. Resumen Oficial Agrupado por Grupos Principales (2 letras):**")
             st.dataframe(fmt_tabla_eur(df_r3), use_container_width=True, hide_index=True)
             st.markdown("**2. Desglose Específico por Subcuentas (2 letras + número):**")
@@ -2019,14 +2152,13 @@ with p_con:
             cur.execute("UPDATE saldos_iniciales SET caja_inicio = ?, banco_inicio = ? WHERE id = 1", (caja_inf, banco_inf))
             conn.commit(); conn.sync()
             registrar_auditoria(quien_opera, "SALDOS INICIALES", f"Caja {float(caja_inf):.2f} €, banco {float(banco_inf):.2f} €")
-            st.cache_data.clear()
+            datos_actualizados()
             st.success("Saldos actualizados."); st.rerun()
         mostrar_panel_respaldos(df_global)
         st.markdown("---")
         with st.expander("🏛️ Datos Legales y Canónicos (Cabecera Oficial Arzobispado)", expanded=False):
             st.caption("Se imprimen automáticamente en el encabezado del Resumen de Cuentas para Palacio Arzobispal.")
-            df_cfg_leg = leer_tabla_turso("SELECT clave, valor FROM config_sistema WHERE clave LIKE 'leg_%'")
-            dict_leg = dict(zip(df_cfg_leg['clave'], df_cfg_leg['valor'])) if not df_cfg_leg.empty else {}
+            dict_leg = {k: v for k, v in _CONFIG_SISTEMA.items() if str(k).startswith("leg_")}
             l_cif = st.text_input("CIF de la Hermandad:", value=dict_leg.get("leg_cif", ""), placeholder="Ej: R4100000A")
             l_loc = st.text_input("Localidad:", value=dict_leg.get("leg_loc", "Sevilla"))
             l_par = st.text_input("Parroquia / Sede Canónica:", value=dict_leg.get("leg_par", ""))
@@ -2037,7 +2169,7 @@ with p_con:
                 for k_l, v_l in [("leg_cif", l_cif.strip()), ("leg_loc", l_loc.strip()), ("leg_par", l_par.strip()), ("leg_reg", l_reg.strip()), ("leg_ley", l_ley)]:
                     cur.execute("INSERT OR REPLACE INTO config_sistema (clave, valor) VALUES (?, ?)", (k_l, v_l))
                 conn.commit(); conn.sync()
-                st.cache_data.clear()
+                datos_actualizados()
                 st.success("Datos canónicos guardados."); st.rerun()
     with col_c2:
         st.markdown("**🎨 Crear Nuevas Partidas / Conceptos**")
@@ -2143,7 +2275,7 @@ with p_con:
                 for t_s, n_s in plan_palacio:
                     cur.execute("INSERT OR IGNORE INTO partidas_personalizadas (tipo, nombre) VALUES (?, ?)", (t_s, n_s))
                 conn.commit(); conn.sync()
-                st.cache_data.clear()
+                datos_actualizados()
                 st.success("Catálogo oficial con letras (AH - VH) cargado."); st.rerun()
             st.markdown("---")
             if st.button("🧹 Limpiar Partidas Antiguas (Numéricas / Iniciales)", use_container_width=True, disabled=es_solo_lectura, key="btn_limpiar_antiguas"):
@@ -2158,7 +2290,7 @@ with p_con:
                             cur.execute("DELETE FROM partidas_personalizadas WHERE id = ?", (int(rp.get('id')),))
                             borradas += 1
                     conn.commit(); conn.sync()
-                    st.cache_data.clear()
+                    datos_actualizados()
                     st.success(f"Se han eliminado {borradas} partidas antiguas."); st.rerun()
         c_tipo = st.selectbox("Asociar nueva partida a:", ["Ingreso", "Gasto"], key="new_part_tipo")
         grupos_palacio = sorted(GRUPOS_PALACIO[c_tipo])
@@ -2169,7 +2301,7 @@ with p_con:
             if not detalle_limpio:
                 st.error("Escriba el detalle de la partida y elija su grupo de Palacio.")
             else:
-                existentes_grupo = [nombre for nombre in obtener_partidas(c_tipo) if nombre.startswith(c_grupo)]
+                existentes_grupo = [nombre for nombre in obtener_partidas_una_vez(c_tipo) if nombre.startswith(c_grupo)]
                 numeros = []
                 for nombre_existente in existentes_grupo:
                     m_num = re.match(r"^[A-Z]{2}([0-9]+)\s*-", nombre_existente)
@@ -2183,13 +2315,13 @@ with p_con:
                         conn = conectar_bd(); cur = conn.cursor()
                         cur.execute("INSERT INTO partidas_personalizadas (tipo, nombre) VALUES (?, ?)", (c_tipo, c_nombre))
                         conn.commit(); conn.sync()
-                        st.cache_data.clear()
+                        datos_actualizados()
                         st.success(f"Partida añadida y vinculada a Palacio: {c_nombre}"); st.rerun()
                     except:
                         st.error("Este concepto ya existe.")
         st.markdown("---")
         st.markdown("**📋 Gestionar Todos los Conceptos (Predeterminados y Nuevos)**")
-        df_p = leer_tabla_turso("SELECT id, tipo, nombre FROM partidas_personalizadas ORDER BY tipo, nombre")
+        df_p = _df_partidas_todas
         if df_p.empty:
             st.caption("No hay partidas registradas.")
         else:
@@ -2212,7 +2344,7 @@ with p_con:
                                             cur.execute("UPDATE contabilidad SET partida = ? WHERE partida = ? AND tipo = ?", (nuevo_nom.strip(), pnom, ptipo))
                                             cur.execute("UPDATE presupuestos SET partida = ? WHERE partida = ? AND tipo = ?", (nuevo_nom.strip(), pnom, ptipo))
                                             conn.commit(); conn.sync()
-                                            st.cache_data.clear(); st.rerun()
+                                            datos_actualizados(); st.rerun()
                                         except:
                                             st.error("Ya existe un concepto con ese nombre.")
                         with cp3:
@@ -2224,11 +2356,15 @@ with p_con:
                                     conn = conectar_bd(); cur = conn.cursor()
                                     cur.execute("DELETE FROM partidas_personalizadas WHERE id = ?", (pid,))
                                     conn.commit(); conn.sync()
-                                    st.cache_data.clear(); st.rerun()
+                                    datos_actualizados(); st.rerun()
         st.divider()
         with st.expander("🛡️ Registro de Auditoría y Trazabilidad (Control Fiscal)", expanded=False):
-            df_aud = leer_tabla_turso("SELECT fecha_hora AS 'Fecha y Hora', usuario AS 'Cargo', accion AS 'Acción', detalle AS 'Detalle' FROM auditoria ORDER BY id DESC LIMIT 100")
-            if not df_aud.empty:
+            # La auditoría solo se consulta cuando se pide verla.
+            _ver_auditoria = st.checkbox("Ver registro de auditoría", key="ver_auditoria")
+            df_aud = leer_tabla_turso("SELECT fecha_hora AS 'Fecha y Hora', usuario AS 'Cargo', accion AS 'Acción', detalle AS 'Detalle' FROM auditoria ORDER BY id DESC LIMIT 100") if _ver_auditoria else pd.DataFrame()
+            if not _ver_auditoria:
+                st.caption("Marca «Ver registro de auditoría» para consultarlo.")
+            elif not df_aud.empty:
                 st.dataframe(fmt_tabla_eur(df_aud), use_container_width=True, hide_index=True)
             else:
                 st.info("Aún no hay eventos registrados en la auditoría.")
@@ -2246,7 +2382,7 @@ with p_con:
                 cur.execute("DELETE FROM sqlite_sequence WHERE name IN ('contabilidad', 'traspasos_internos')")
                 conn.commit(); conn.sync()
                 registrar_auditoria(quien_opera, "PUESTA A CERO", "Movimientos, traspasos y tickets de prueba vaciados")
-                st.cache_data.clear()
+                datos_actualizados()
                 st.success("✅ Sistema limpio y contador reiniciado al #1. Ya puedes fijar los saldos iniciales reales y empezar el curso.")
                 st.rerun()
 

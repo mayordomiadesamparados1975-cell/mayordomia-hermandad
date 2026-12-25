@@ -486,7 +486,7 @@ def generar_pdf_presupuesto_global(df_ing, df_gas):
     tr = RLTable(t_res, colWidths=(230, 100, 100, 100)); tr.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('PADDING', (0,0), (-1,-1), 5), ('GRID', (0,0), (-1,-1), 0.6, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')])); story.append(tr); story.append(Spacer(1, 25))
     tf = RLTable([[Paragraph("<b>___________________________</b><br/>Vº Bº El Hermano Mayor", ParagraphStyle('F1', alignment=1, fontSize=8)), Paragraph("<b>___________________________</b><br/>El Mayordomo", ParagraphStyle('F2', alignment=1, fontSize=8)), Paragraph("<b>___________________________</b><br/>El Secretario", ParagraphStyle('F3', alignment=1, fontSize=8))]], colWidths=(176, 176, 176)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
     doc.build(story, onFirstPage=marca_agua_vertical, onLaterPages=marca_agua_vertical); buf.seek(0); return buf
-def generar_informe_arzobispado(df_global, dict_pres):
+def generar_informe_arzobispado(df_global, dict_pres, solo_tablas=False):
     """Impreso oficial de rendición de cuentas de la Archidiócesis de Sevilla.
 
     Reproduce el impreso de Administración General (resumen, desglose de
@@ -495,6 +495,10 @@ def generar_informe_arzobispado(df_global, dict_pres):
     y sin escudo ni marca de agua de la hermandad. Los documentos
     internos (cabildo, libro diario, recibos) no se tocan.
     Devuelve (resumen, desglose, excel, pdf_resumen, pdf_completo).
+    Con solo_tablas=True devuelve solo (resumen, desglose) sin fabricar
+    el Excel ni los PDF ni consultar saldos/traspasos/datos legales:
+    es lo que se enseña en pantalla en cada recarga; los archivos se
+    generan solo cuando se preparan para descargar.
     """
     if df_global is not None and not df_global.empty and "Partida" in df_global.columns:
         df_global = df_global.copy()
@@ -699,6 +703,8 @@ def generar_informe_arzobispado(df_global, dict_pres):
             })
     df_res3 = pd.DataFrame(filas_resumen)
     df_det = pd.DataFrame(filas_detalle)
+    if solo_tablas:
+        return df_res3, df_det
     buf_ex = io.BytesIO()
     with pd.ExcelWriter(buf_ex, engine='openpyxl') as writer:
         df_res3.to_excel(writer, index=False, sheet_name='Resumen_Palacio_2_Letras')
