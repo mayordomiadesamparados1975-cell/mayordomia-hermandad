@@ -228,6 +228,36 @@ def generar_backup_zip():
                     if "fecha" in str(_col_f).lower():
                         _df_xl[_col_f] = _df_xl[_col_f].apply(_fecha_hora_es)
                 _df_xl.to_excel(writer, sheet_name=t[:31], index=False)
+                # Acabado profesional sin mover ni una celda de datos:
+                # la cabecera sigue en la fila 1 (la copia se restaura
+                # desde el JSON, pero el Excel también debe leerse bien).
+                try:
+                    from openpyxl.styles import Font as _F, PatternFill as _PF, Alignment as _Al
+                    _ws = writer.sheets[t[:31]]
+                    _ws.sheet_properties.tabColor = "800020"
+                    _ws.sheet_view.showGridLines = False
+                    for _ci, _col in enumerate(_df_xl.columns, 1):
+                        _c = _ws.cell(row=1, column=_ci)
+                        _c.font = _F(name="Calibri", size=10, bold=True, color="FFFFFF")
+                        _c.fill = _PF("solid", fgColor="800020")
+                        _c.alignment = _Al(horizontal="center", vertical="center", wrap_text=True)
+                        _ws.column_dimensions[_c.column_letter].width = min(34, max(13, len(str(_col)) + 4))
+                    for _f in range(2, len(_df_xl) + 2):
+                        _fondo = _PF("solid", fgColor="FFFFFF" if _f % 2 == 0 else "F7F0F2")
+                        for _ci in range(1, len(_df_xl.columns) + 1):
+                            _ws.cell(row=_f, column=_ci).fill = _fondo
+                    _ws.freeze_panes = "A2"
+                    _ws.print_title_rows = "1:1"
+                    _ws.page_setup.paperSize = _ws.PAPERSIZE_A4
+                    _ws.page_setup.orientation = "landscape" if len(_df_xl.columns) > 6 else "portrait"
+                    _ws.page_setup.fitToWidth = 1
+                    _ws.page_setup.fitToHeight = 0
+                    _ws.sheet_properties.pageSetUpPr.fitToPage = True
+                    _ws.oddFooter.center.text = ("Hermandad de Nuestra Señora de los Desamparados"
+                                                " · Área de Mayordomía  —  Página &P de &N")
+                    _ws.protection.sheet = False
+                except Exception:
+                    pass
             except Exception as e:
                 raise RuntimeError(f"No se pudo leer la tabla {t}; copia cancelada para no generar un respaldo incompleto") from e
     _, archivos = ejecutar_turso_http("SELECT nombre, datos_b64 FROM archivos_nube")

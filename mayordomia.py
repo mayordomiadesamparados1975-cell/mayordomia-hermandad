@@ -95,8 +95,174 @@ def fmt_tabla_eur(df):
             out[col] = out[col].apply(_fecha_hora_es)
     return out
 
-def generar_excel(df, agrupar=False):
-    """Excel con Gasto € e Ingreso € separados, autosumas y formato 1.234,56 €."""
+def _acabado_excel_profesional(ws, datos, titulo, subtitulo, plantilla=False):
+    """Acabado moderno y serio de los Excel internos (línea fijada por
+    Pablo el 26/12/2026, la misma de los PDF): cabecera blanca con el
+    escudo burdeos y el nombre de la hermandad, línea dorada, tabla con
+    cabecera burdeos, filas alternas y totales en barra burdeos, para
+    imprimir en folio blanco normal sin gastar tinta en fondos.
+    Devuelve (fila_cabecera_tabla, primera_fila_datos). En las
+    plantillas que se vuelven a subir a la app la cabecera de la tabla
+    sigue en la fila 1, para que la importación no se rompa."""
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+    burdeos, dorado = "800020", "C9A227"
+    rosa_suave, gris_texto, verde = "F7F0F2", "2B2B2B", "1E7A34"
+    n_cols = max(1, len(datos.columns))
+    ultima = get_column_letter(n_cols)
+    ws.sheet_properties.tabColor = burdeos
+    ws.sheet_view.showGridLines = False
+    # Anchos según la columna: concepto/partida anchos, importes justos.
+    for i, col in enumerate(datos.columns, 1):
+        nombre = str(col).lower()
+        if any(k in nombre for k in ("concepto", "detalle")):
+            ancho = 30
+        elif any(k in nombre for k in ("observaciones", "pagos")):
+            ancho = 24
+        elif "partida" in nombre:
+            ancho = 28
+        elif any(k in nombre for k in ("proveedor", "hermano")):
+            ancho = 20
+        elif "forma" in nombre:
+            ancho = 19
+        elif "€" in nombre or nombre in ("importe", "presupuestado", "ejecutado", "diferencia"):
+            ancho = 16
+        elif "fecha" in nombre or "vencimiento" in nombre:
+            ancho = 13
+        elif "%" in nombre:
+            ancho = 13
+        else:
+            ancho = min(22, max(12, len(str(col)) + 3))
+        ws.column_dimensions[get_column_letter(i)].width = ancho
+    fila_tabla = 1 if plantilla else 5
+    if not plantilla:
+        ws.row_dimensions[1].height = 28
+        ws.row_dimensions[2].height = 22
+        ws.row_dimensions[3].height = 18
+        ws.row_dimensions[4].height = 6
+        # Título desde la columna A (con hueco para el escudo) para que
+        # en hojas estrechas, como el resumen por partida, no se corte.
+        _ancho_total = sum(ws.column_dimensions[get_column_letter(i)].width or 10
+                           for i in range(1, n_cols + 1))
+        _tam_nombre = 16 if _ancho_total >= 95 else (13 if _ancho_total >= 70 else 11)
+        for fila, texto, fuente in (
+                (1, "Hermandad de Nuestra Señora de los Desamparados",
+                 Font(name="Georgia", size=_tam_nombre, bold=True, color=burdeos)),
+                (2, titulo, Font(name="Georgia", size=max(10, _tam_nombre - 3),
+                                 bold=True, color=gris_texto)),
+                (3, subtitulo, Font(name="Calibri", size=10, color="666666"))):
+            if n_cols > 1:
+                ws.merge_cells(f"A{fila}:{ultima}{fila}")
+            celda = ws.cell(row=fila, column=1,
+                            value=" " * (18 if _ancho_total < 70 else 12) + texto)
+            celda.font = fuente
+            celda.alignment = Alignment(vertical="center", wrap_text=True)
+        for col in range(1, n_cols + 1):
+            ws.cell(row=4, column=col).fill = PatternFill("solid", fgColor=dorado)
+        # Escudo burdeos sólido en la cabecera (el mismo de los PDF).
+        try:
+            from openpyxl.drawing.image import Image as XLImage
+            _b64_esc = getattr(_generadores_pdf, "_ESCUDO_BURDEOS_B64", "")
+            if _b64_esc:
+                _img = XLImage(io.BytesIO(base64.b64decode(_b64_esc)))
+                _img.width, _img.height = 52, 60
+                ws.add_image(_img, "A1")
+        except Exception:
+            pass
+    # Cabecera de la tabla y filas alternas blanco / rosa muy suave.
+    borde_fino = Border(bottom=Side(style="thin", color="E3D5D9"))
+    ws.row_dimensions[fila_tabla].height = 24
+    for col in range(1, n_cols + 1):
+        celda = ws.cell(row=fila_tabla, column=col)
+        celda.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+        celda.fill = PatternFill("solid", fgColor=burdeos)
+        celda.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        celda.border = Border(bottom=Side(style="medium", color=dorado))
+    fmt_eur_xl = '[$-C0A]#,##0.00 "€"'
+    for f in range(len(datos)):
+        fila = fila_tabla + 1 + f
+        # Alto según el texto que se parte en varias líneas, para que
+        # al imprimir no se solape (forma de pago, partida larga...).
+        _lineas = 1
+        for col_idx, col in enumerate(datos.columns, 1):
+            _valor = datos.iloc[f, col_idx - 1]
+            if isinstance(_valor, str) and _valor:
+                _ancho_col = ws.column_dimensions[get_column_letter(col_idx)].width or 12
+                _lineas = max(_lineas, -(-len(_valor) // max(8, int(_ancho_col))))
+        ws.row_dimensions[fila].height = min(48, 20 + 13 * (_lineas - 1))
+        fondo = PatternFill("solid", fgColor="FFFFFF" if f % 2 == 0 else rosa_suave)
+        for col_idx, col in enumerate(datos.columns, 1):
+            celda = ws.cell(row=fila, column=col_idx)
+            nombre = str(col).lower()
+            es_importe = "€" in nombre or nombre in ("importe", "presupuestado", "ejecutado", "diferencia")
+            celda.fill = fondo
+            celda.border = borde_fino
+            celda.font = Font(name="Calibri", size=10, color=gris_texto)
+            if es_importe:
+                celda.number_format = fmt_eur_xl
+                celda.alignment = Alignment(horizontal="right", vertical="center")
+                if nombre.startswith("ingreso"):
+                    celda.font = Font(name="Calibri", size=10, bold=True, color=verde)
+                elif nombre.startswith("gasto"):
+                    celda.font = Font(name="Calibri", size=10, bold=True, color=burdeos)
+            elif "%" in nombre:
+                celda.number_format = '[$-C0A]0.0%'
+                celda.alignment = Alignment(horizontal="center", vertical="center")
+            elif any(k in nombre for k in ("concepto", "detalle", "partida", "proveedor", "hermano", "observaciones", "pagos")):
+                celda.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+            else:
+                celda.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    # Impresión: fondo blanco, cabecera repetida y pie con página/total.
+    ws.freeze_panes = f"A{fila_tabla + 1}"
+    ws.auto_filter.ref = f"A{fila_tabla}:{ultima}{fila_tabla + len(datos)}"
+    ws.print_title_rows = f"1:{fila_tabla}"
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.orientation = "landscape" if n_cols > 6 else "portrait"
+    _ancho_total = sum(ws.column_dimensions[get_column_letter(i)].width or 10
+                       for i in range(1, n_cols + 1))
+    if _ancho_total > 75:
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+    else:
+        # Hoja estrecha: a tamaño natural, sin ampliarla al folio.
+        ws.page_setup.scale = 100
+        ws.sheet_properties.pageSetUpPr.fitToPage = False
+    ws.page_margins.left = ws.page_margins.right = 0.35
+    ws.page_margins.top = ws.page_margins.bottom = 0.4
+    ws.oddFooter.center.text = ("Hermandad de Nuestra Señora de los Desamparados"
+                                " · Área de Mayordomía  —  Página &P de &N")
+    ws.oddFooter.center.size = 9
+    ws.oddFooter.center.font = "Calibri"
+    ws.oddFooter.center.color = "666666"
+    return fila_tabla, fila_tabla + 1
+
+
+def _barra_total_excel(ws, fila, n_cols, etiqueta, formulas):
+    """Fila de totales en barra burdeos con fórmulas (editable)."""
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+    ws.row_dimensions[fila].height = 22
+    for col in range(1, n_cols + 1):
+        celda = ws.cell(row=fila, column=col)
+        celda.fill = PatternFill("solid", fgColor="800020")
+        celda.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+        celda.alignment = Alignment(vertical="center")
+    ws.cell(row=fila, column=1, value=etiqueta)
+    for col_idx, formula in formulas.items():
+        celda = ws.cell(row=fila, column=col_idx, value=formula)
+        celda.number_format = '[$-C0A]#,##0.00 "€"'
+        celda.alignment = Alignment(horizontal="right", vertical="center")
+
+
+def generar_excel(df, agrupar=False, titulo=None, subtitulo=None,
+                  plantilla=False, hoja="Contabilidad", tipo_presupuesto=None):
+    """Excel interno con el acabado profesional aprobado por Pablo:
+    cabecera con escudo burdeos, línea dorada, filas alternas, totales
+    en barra burdeos con fórmulas y formato español 1.234,56 €.
+    Editable y sin bloquear: si se cambia un importe, los totales
+    recalculan solos. Las plantillas que se vuelven a subir mantienen
+    la cabecera de la tabla en la fila 1 para no romper la importación."""
     datos = df.copy() if df is not None else pd.DataFrame()
     if not datos.empty and ("_pagos_guardados" in datos.columns or "Observaciones" in datos.columns):
         # Lista legible de pagos de cada fraccionado (1er, 2º, 3º... con fecha).
@@ -123,27 +289,135 @@ def generar_excel(df, agrupar=False):
             datos = datos.rename(columns={"Importe (€)": "Importe total (€)"})
         else:
             datos = datos.drop(columns=["Importe (€)"])
+    if datos.empty and not len(datos.columns):
+        datos = pd.DataFrame(columns=["Sin movimientos"])
+    _anio = ahora_madrid().year
+    titulo = titulo or f"Libro Diario · Movimientos — Ejercicio {_anio}"
+    subtitulo = subtitulo or ("Área de Mayordomía · Fondo blanco para imprimir en "
+                              "folio normal · Cabecera repetida en cada página")
+    from openpyxl.utils import get_column_letter
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
-        datos.to_excel(writer, index=False, sheet_name="Contabilidad")
-        ws = writer.sheets["Contabilidad"]
-        # Formato español forzado: miles con punto y céntimos con coma (1.234,56 €),
-        # independientemente del idioma configurado en Excel/LibreOffice.
-        fmt = '[$-C0A]#,##0.00 "€"'
-        for col_idx, col in enumerate(datos.columns, 1):
-            if "€" in str(col) or str(col).lower() in ("importe", "presupuestado", "ejecutado", "diferencia"):
-                for row in range(2, len(datos) + 2):
-                    ws.cell(row=row, column=col_idx).number_format = fmt
-        if {"Gasto €", "Ingreso €"}.issubset(datos.columns) and len(datos):
-            from openpyxl.utils import get_column_letter
-            fila_total = len(datos) + 2
-            ws.cell(row=fila_total, column=1, value="TOTAL").font = __import__("openpyxl.styles", fromlist=["Font"]).Font(bold=True)
-            for nombre in ("Gasto €", "Ingreso €"):
-                letra = get_column_letter(list(datos.columns).index(nombre) + 1)
-                celda = ws.cell(row=fila_total, column=list(datos.columns).index(nombre) + 1)
-                celda.value = f"=SUM({letra}2:{letra}{len(datos) + 1})"
-                celda.number_format = fmt
-                celda.font = __import__("openpyxl.styles", fromlist=["Font"]).Font(bold=True)
+        _fila_tabla = 1 if plantilla else 5
+        datos.to_excel(writer, index=False, sheet_name=hoja, startrow=_fila_tabla - 1)
+        ws = writer.sheets[hoja]
+        fila_tabla, primera = _acabado_excel_profesional(
+            ws, datos, titulo, subtitulo, plantilla=plantilla)
+        ultima_datos = primera + len(datos) - 1
+        columnas = list(datos.columns)
+        # Presupuestos: diferencia y % como fórmulas por fila, y la fila
+        # TOTAL suma el detalle (sin contarse a sí misma).
+        if {"Presupuestado (€)", "Ejecutado (€)", "Diferencia (€)"}.issubset(columnas):
+            i_pres = columnas.index("Presupuestado (€)") + 1
+            i_ejec = columnas.index("Ejecutado (€)") + 1
+            i_dif = columnas.index("Diferencia (€)") + 1
+            i_pct = columnas.index("% Ejecutado") + 1 if "% Ejecutado" in columnas else None
+            l_pres, l_ejec = get_column_letter(i_pres), get_column_letter(i_ejec)
+            tipo_p = tipo_presupuesto
+            fila_total_pres = None
+            for f in range(len(datos)):
+                fila = primera + f
+                etiqueta = str(datos.iloc[f].iloc[0] or "")
+                if etiqueta.upper().startswith("TOTAL"):
+                    fila_total_pres = fila
+                    if tipo_p is None:
+                        tipo_p = "Ingreso" if "INGRESO" in etiqueta.upper() else "Gasto"
+                    continue
+                # Misma semántica que en pantalla: en ingresos diferencia
+                # = ejecutado - presupuestado; en gastos, al revés.
+                if tipo_p == "Ingreso":
+                    ws.cell(row=fila, column=i_dif).value = f"={l_ejec}{fila}-{l_pres}{fila}"
+                else:
+                    ws.cell(row=fila, column=i_dif).value = f"={l_pres}{fila}-{l_ejec}{fila}"
+                if i_pct:
+                    ws.cell(row=fila, column=i_pct).value = (
+                        f"=IF({l_pres}{fila}=0,0,{l_ejec}{fila}/{l_pres}{fila})")
+            if fila_total_pres and fila_total_pres > primera:
+                fin = fila_total_pres - 1
+                formulas = {
+                    i_pres: f"=SUM({l_pres}{primera}:{l_pres}{fin})",
+                    i_ejec: f"=SUM({l_ejec}{primera}:{l_ejec}{fin})",
+                    i_dif: (f"={l_ejec}{fila_total_pres}-{l_pres}{fila_total_pres}"
+                            if tipo_p == "Ingreso" else
+                            f"={l_pres}{fila_total_pres}-{l_ejec}{fila_total_pres}"),
+                }
+                _barra_total_excel(ws, fila_total_pres, len(columnas),
+                                   str(datos.iloc[fila_total_pres - primera].iloc[0]),
+                                   formulas)
+                if i_pct:
+                    celda_pct = ws.cell(row=fila_total_pres, column=i_pct)
+                    celda_pct.value = (f"=IF({l_pres}{fila_total_pres}=0,0,"
+                                       f"{l_ejec}{fila_total_pres}/{l_pres}{fila_total_pres})")
+                    celda_pct.number_format = '[$-C0A]0.0%'
+                    from openpyxl.styles import Alignment as _Al
+                    celda_pct.alignment = _Al(horizontal="center", vertical="center")
+            ws.print_area = f"A1:{get_column_letter(len(columnas))}{primera + len(datos) - 1}"
+        elif {"Gasto €", "Ingreso €"}.issubset(columnas):
+            i_gasto = columnas.index("Gasto €") + 1
+            i_ing = columnas.index("Ingreso €") + 1
+            l_gasto, l_ing = get_column_letter(i_gasto), get_column_letter(i_ing)
+            fila_total = ultima_datos + 1 if len(datos) else primera
+            if len(datos):
+                _barra_total_excel(ws, fila_total, len(columnas),
+                                   "TOTALES DEL PERIODO", {
+                                       i_gasto: f"=SUM({l_gasto}{primera}:{l_gasto}{ultima_datos})",
+                                       i_ing: f"=SUM({l_ing}{primera}:{l_ing}{ultima_datos})",
+                                   })
+                # Resultado neto con fórmula, en burdeos sobre blanco.
+                from openpyxl.styles import Font, Alignment
+                fila_neto = fila_total + 1
+                ws.row_dimensions[fila_neto].height = 22
+                if i_ing > 2:
+                    ws.merge_cells(start_row=fila_neto, start_column=1,
+                                   end_row=fila_neto, end_column=i_ing - 1)
+                celda_et = ws.cell(row=fila_neto, column=1,
+                                   value="RESULTADO NETO (ingresos − gastos)")
+                celda_et.font = Font(name="Calibri", size=10, bold=True, color="800020")
+                celda_et.alignment = Alignment(vertical="center")
+                celda_neto = ws.cell(row=fila_neto, column=i_ing,
+                                     value=f"={l_ing}{fila_total}-{l_gasto}{fila_total}")
+                celda_neto.font = Font(name="Calibri", size=11, bold=True, color="800020")
+                celda_neto.number_format = '[$-C0A]#,##0.00 "€"'
+                celda_neto.alignment = Alignment(horizontal="right", vertical="center")
+                ws.print_area = f"A1:{get_column_letter(len(columnas))}{fila_neto}"
+                # Agrupado: hoja resumen por partida con SUMIF sobre el
+                # detalle, para que también recalcule si se edita.
+                if agrupar and "Partida" in columnas:
+                    i_part = columnas.index("Partida") + 1
+                    l_part = get_column_letter(i_part)
+                    partidas = sorted({str(x) for x in datos["Partida"].dropna().unique()})
+                    resumen = pd.DataFrame({"Partida": partidas,
+                                            "Ingreso €": [None] * len(partidas),
+                                            "Gasto €": [None] * len(partidas)})
+                    resumen.to_excel(writer, index=False,
+                                     sheet_name="Resumen_por_partida", startrow=4)
+                    ws_r = writer.sheets["Resumen_por_partida"]
+                    _acabado_excel_profesional(
+                        ws_r, resumen, "Resumen por partida",
+                        "Subtotales con fórmulas sobre la hoja de movimientos")
+                    for f in range(len(partidas)):
+                        fila_r = 6 + f
+                        ws_r.cell(row=fila_r, column=2).value = (
+                            f"=SUMIF({hoja}!${l_part}${primera}:${l_part}${ultima_datos},"
+                            f"$A{fila_r},{hoja}!${l_ing}${primera}:${l_ing}${ultima_datos})")
+                        ws_r.cell(row=fila_r, column=3).value = (
+                            f"=SUMIF({hoja}!${l_part}${primera}:${l_part}${ultima_datos},"
+                            f"$A{fila_r},{hoja}!${l_gasto}${primera}:${l_gasto}${ultima_datos})")
+                    if partidas:
+                        _barra_total_excel(ws_r, 6 + len(partidas), 3,
+                                           "TOTALES DEL PERIODO", {
+                                               2: f"=SUM(B6:B{5 + len(partidas)})",
+                                               3: f"=SUM(C6:C{5 + len(partidas)})",
+                                           })
+                        ws_r.print_area = f"A1:C{6 + len(partidas)}"
+            else:
+                ws.print_area = f"A1:{get_column_letter(len(columnas))}{fila_tabla}"
+        else:
+            ws.print_area = f"A1:{get_column_letter(len(columnas))}{max(fila_tabla, ultima_datos)}"
+        # Editable de verdad: sin protección de hoja ni de libro.
+        ws.protection.sheet = False
+        writer.book.properties.creator = "Hermandad de Nuestra Señora de los Desamparados · Área de Mayordomía"
+        writer.book.properties.title = titulo
     buf.seek(0)
     return buf.getvalue()
 
@@ -1926,9 +2200,9 @@ def mostrar_panel_respaldos(df_global):
             "application/zip",
             al_descargar=lambda: ejecutar_turso_http("INSERT OR REPLACE INTO config_sistema (clave, valor) VALUES ('ultima_copia_integral', ?)", (ahora_madrid().strftime("%Y-%m-%d"),)))
     boton_archivo_preparado(
-        "movimientos_xlsx", "📊 Preparar Solo Movimientos (.XLSX)",
+        "movimientos_xlsx_v2", "📊 Preparar Solo Movimientos (.XLSX)",
         "⬇️ Exportar Solo Movimientos (.XLSX)",
-        lambda: generar_excel(df_global), "Movimientos_Mayordomia.xlsx",
+        lambda: generar_excel(df_global, hoja="Movimientos"), "Movimientos_Mayordomia.xlsx",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     with st.expander("⏪ Restaurar Base de Datos desde Backup (.ZIP)", expanded=False):
         st.warning("⚠️ Atención: Al restaurar un archivo .ZIP se reemplazarán todos los datos actuales por los de la copia.")
@@ -2913,9 +3187,9 @@ if apartado_activo == "registrar":
             {"Referencia": "REM-2026-001", "Hermano": "Manuel García López", "IBAN": "ES0000000000000000000000", "Importe": 35.00, "Vencimiento": "05/11/2026", "Estado": "Pagado"}
         ])
         boton_archivo_preparado(
-            "plantilla_remesa", "📥 Preparar Plantilla Excel de Ejemplo (.xlsx)",
+            "plantilla_remesa_v2", "📥 Preparar Plantilla Excel de Ejemplo (.xlsx)",
             "⬇️ Descargar Plantilla Excel de Ejemplo (.xlsx)",
-            lambda: generar_excel(df_plantilla), "Plantilla_Remesa_Ejemplo.xlsx",
+            lambda: generar_excel(df_plantilla, plantilla=True, hoja="Plantilla_Remesa"), "Plantilla_Remesa_Ejemplo.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         archivo_excel = st.file_uploader("Seleccionar archivo Excel de remesa bancaria:", type=["xlsx", "xls"], key="up_remesa_banco", disabled=es_solo_lectura)
         if archivo_excel is not None:
@@ -2964,12 +3238,10 @@ if apartado_activo == "registrar":
             "Importe": 25.00
         }])
         def _generar_plantilla_borrador():
-            buf_pb = io.BytesIO()
-            with pd.ExcelWriter(buf_pb, engine="openpyxl") as writer:
-                df_plantilla_borrador.to_excel(writer, index=False, sheet_name="Borrador_Mayordomia")
-            return buf_pb.getvalue()
+            return generar_excel(df_plantilla_borrador, plantilla=True,
+                                 hoja="Borrador_Mayordomia")
         boton_archivo_preparado(
-            "plantilla_borrador", "📥 Preparar Plantilla Excel para Borrador de Mayordomía",
+            "plantilla_borrador_v2", "📥 Preparar Plantilla Excel para Borrador de Mayordomía",
             "⬇️ Descargar Plantilla Excel para Borrador de Mayordomía",
             _generar_plantilla_borrador, "Plantilla_Borrador_Mayordomia.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -3165,9 +3437,9 @@ if apartado_activo == "libro":
                 "Extracto_Horizontal_Desamparados.pdf", "application/pdf")
         with cb2:
             boton_archivo_preparado(
-                f"extracto_xlsx_{_firma_extracto}", "📊 Preparar Tabla a Excel (.xlsx)",
+                f"extracto_xlsx_v2_{_firma_extracto}", "📊 Preparar Tabla a Excel (.xlsx)",
                 "⬇️ Exportar Tabla a Excel (.xlsx)",
-                lambda: generar_excel(df_f, agrupar=agrupar_conceptos),
+                lambda: generar_excel(df_f, agrupar=agrupar_conceptos, titulo=f"Extracto del Libro Diario — Ejercicio {ahora_madrid().year}", hoja="Extracto"),
                 "Contabilidad_Desamparados.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         # Solo para dibujar el listado: los fraccionados sin liquidar ya
@@ -3245,7 +3517,7 @@ if apartado_activo == "presupuestos":
                 _pdf_cierre = generar_pdf_cierre(df_global, anio_cierre, caja_ini, banco_ini, s_caja, s_banco)
                 pdf_cierre_bytes = _pdf_cierre.getvalue() if hasattr(_pdf_cierre, "getvalue") else _pdf_cierre
                 st.session_state["ultimo_pdf_cierre"] = pdf_cierre_bytes
-                _excel_cierre = generar_excel(df_global)
+                _excel_cierre = generar_excel(df_global, titulo=f"Libro Diario · Cierre del ejercicio {ahora_madrid().year}", hoja="Libro_Diario")
                 st.session_state["ultimo_excel_cierre"] = _excel_cierre.getvalue() if hasattr(_excel_cierre, "getvalue") else _excel_cierre
                 st.session_state["ultimo_anio_cierre"] = anio_cierre
                 conn = conectar_bd(); cur = conn.cursor()
@@ -3332,9 +3604,9 @@ if apartado_activo == "presupuestos":
                         f"Presupuestos_{tipo_comp}s.pdf", "application/pdf")
                 with c_ex:
                     boton_archivo_preparado(
-                        f"presupuesto_xlsx_{tipo_comp}", f"📥 Preparar Excel {tipo_comp}s",
+                        f"presupuesto_xlsx_v2_{tipo_comp}", f"📥 Preparar Excel {tipo_comp}s",
                         f"⬇️ Excel {tipo_comp}s",
-                        lambda df_tot=df_tot: generar_excel(df_tot),
+                        lambda df_tot=df_tot, tipo_comp=tipo_comp: generar_excel(df_tot, titulo=f"Presupuesto del ejercicio {ahora_madrid().year} · {tipo_comp}s", subtitulo="Área de Mayordomía · Presupuestado, ejecutado y diferencia por partida", hoja=f"Presupuestos_{tipo_comp}s", tipo_presupuesto=tipo_comp),
                         f"Presupuestos_{tipo_comp}s.xlsx",
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                 with st.expander(f"📊 Ver Gráfico de {tipo_comp}s", expanded=False):
