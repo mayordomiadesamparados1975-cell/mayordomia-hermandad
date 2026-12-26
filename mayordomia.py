@@ -1676,9 +1676,9 @@ div[class*="st-key-apartado_btn_"][class*="_activo"] button {
 # Marca de agua del escudo burdeos, como el papel oficial (giro serio,
 # 26/12/2026). Pablo no la veía en el móvil: estaba al 5,5 % de opacidad,
 # recortada abajo a la derecha y tapada por las tarjetas blancas. Ahora
-# va centrada, más presente (10 %; 12 % en móvil) y sobre el fondo como
-# en el papel, sin tapar la lectura (pointer-events none). Imagen ligera
-# ya incrustada, sin consultas.
+# va centrada, más presente (8 %; 9 % en móvil, un pelín más suave a
+# petición de Pablo) y sobre el fondo como en el papel, sin tapar la
+# lectura (pointer-events none). Imagen ligera ya incrustada, sin consultas.
 st.markdown(
     "<style>.stApp::before { content: ''; position: fixed; "
     "left: 50%; top: 56%; transform: translate(-50%, -50%); "
@@ -1686,9 +1686,9 @@ st.markdown(
     f"background-image: url(data:image/webp;base64,{ESCUDO_BURDEOS_B64}); "
     "background-repeat: no-repeat; background-size: contain; "
     "background-position: center; "
-    "opacity: 0.10; pointer-events: none; z-index: 1; } "
+    "opacity: 0.08; pointer-events: none; z-index: 1; } "
     "@media (max-width: 700px) { .stApp::before { "
-    "width: 92vw; height: 92vw; top: 58%; opacity: 0.12; } }</style>",
+    "width: 92vw; height: 92vw; top: 58%; opacity: 0.09; } }</style>",
     unsafe_allow_html=True,
 )
 
