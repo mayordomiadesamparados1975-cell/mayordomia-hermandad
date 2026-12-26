@@ -457,35 +457,261 @@ def generar_pdf_presupuesto(df, tipo_comp):
     tf = RLTable([[Paragraph("<b>___________________________</b><br/>Vº Bº El Hermano Mayor", ParagraphStyle('F1', alignment=1, fontSize=9)), Paragraph("<b>___________________________</b><br/>El Mayordomo", ParagraphStyle('F2', alignment=1, fontSize=9))]], colWidths=(265, 265)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
     doc.build(story, onFirstPage=marca_agua_vertical, onLaterPages=marca_agua_vertical); buf.seek(0); return buf
 
-def generar_pdf_presupuesto_global(df_ing, df_gas):
+def generar_pdf_presupuesto_global(df_ing, df_gas, formato_profesional=True):
+    """Estado comparativo presupuestario global para el Cabildo General.
+
+    Mismo acabado profesional que el informe anual de cabildo: fondo
+    blanco verdadero para imprimir en folio blanco normal, escudo
+    monocolor burdeos solido, cabecera y pie en cada pagina, titulos
+    en serif con linea dorada, tablas limpias sin rejilla pesada y
+    totales en barra burdeos. Mantiene el contenido y las cifras que
+    recibe; NO es el impreso oficial de Palacio, que no se toca.
+    """
+    from reportlab.lib.pagesizes import A4
     df_ing = _df_seguro(df_ing); df_gas = _df_seguro(df_gas)
-    buf = io.BytesIO(); doc = SimpleDocTemplate(buf, pagesize=letter, rightMargin=40, leftMargin=40, topMargin=30, bottomMargin=30); story = list(); styles = getSampleStyleSheet(); burdeos = colors.HexColor("#800020")
-    t_st = ParagraphStyle('T', parent=styles['Heading1'], fontSize=14, leading=17, alignment=1, textColor=burdeos); s_st = ParagraphStyle('S', parent=styles['Normal'], fontSize=8, leading=11, alignment=1, textColor=colors.gray); n_st = ParagraphStyle('N', parent=styles['Normal'], fontSize=8, leading=10); b_st = ParagraphStyle('B', parent=styles['Normal'], fontSize=9, leading=11)
-    if os.path.exists("escudo.png"):
-        try: img = RLImage("escudo.png", width=55, height=55); img.hAlign = 'CENTER'; story.append(img); story.append(Spacer(1, 4))
-        except: pass
-    story.append(Paragraph("<b>HERMANDAD DE NUESTRA SEÑORA DE LOS DESAMPARADOS</b>", t_st))
-    story.append(Paragraph("<b>ESTADO COMPARATIVO PRESUPUESTARIO GLOBAL (CABILDO GENERAL)</b>", ParagraphStyle('SubPG', alignment=1, fontSize=10, textColor=burdeos)))
-    story.append(Paragraph(f"Documento emitido el: {_ahora().strftime('%d/%m/%Y %H:%M')}", s_st)); story.append(Spacer(1, 10))
-    for titulo_sec, df_sec in [("1. ESTADO DE INGRESOS", df_ing), ("2. ESTADO DE GASTOS", df_gas)]:
-        story.append(Paragraph(f"<b>{titulo_sec}</b>", b_st)); story.append(Spacer(1, 4))
-        t_datos = [[Paragraph("<b><font color='white'>Partida / Concepto</font></b>", n_st), Paragraph("<b><font color='white'>Presupuestado</font></b>", n_st), Paragraph("<b><font color='white'>Ejecutado</font></b>", n_st), Paragraph("<b><font color='white'>Diferencia</font></b>", n_st)]]
-        for idx, f in df_sec.iterrows():
-            es_tot = (idx == len(df_sec) - 1)
-            p_txt = f"<b>{f.get('Partida')}</b>" if es_tot else str(f.get('Partida'))
-            pr_txt = f"<b>{fmt_eur(f.get('Presupuestado (€)'))}</b>" if es_tot else f"{fmt_eur(f.get('Presupuestado (€)'))}"
-            ej_txt = f"<b>{fmt_eur(f.get('Ejecutado (€)'))}</b>" if es_tot else f"{fmt_eur(f.get('Ejecutado (€)'))}"
-            df_txt = f"<b>{fmt_eur(f.get('Diferencia (€)'))}</b>" if es_tot else f"{fmt_eur(f.get('Diferencia (€)'))}"
-            t_datos.append([Paragraph(p_txt, n_st), Paragraph(pr_txt, n_st), Paragraph(ej_txt, n_st), Paragraph(df_txt, n_st)])
-        t = RLTable(t_datos, colWidths=(230, 100, 100, 100)); t.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('PADDING', (0,0), (-1,-1), 4), ('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('LINEABOVE', (0,-1), (-1,-1), 1.2, burdeos)])); story.append(t); story.append(Spacer(1, 12))
-    ing_p = float(df_ing.iloc[-1].get('Presupuestado (€)')); ing_e = float(df_ing.iloc[-1].get('Ejecutado (€)'))
-    gas_p = float(df_gas.iloc[-1].get('Presupuestado (€)')); gas_e = float(df_gas.iloc[-1].get('Ejecutado (€)'))
+    burdeos = colors.HexColor("#800020"); burdeos_osc = colors.HexColor("#5C0017")
+    dorado = colors.HexColor("#C9A227"); gris = colors.HexColor("#6B5D54")
+    verde = colors.HexColor("#1B6B3A"); linea = colors.HexColor("#E3D5CC")
+    fondo_grupo = colors.HexColor("#F3E6E9"); fondo_alt = colors.HexColor("#F7F3F0")
+    styles = getSampleStyleSheet()
+    def est(nombre, **kw):
+        base = kw.pop('parent', styles['Normal'])
+        return ParagraphStyle(nombre, parent=base, **kw)
+    t_pag = est('PreT', fontName='Times-Bold', fontSize=22, leading=26, textColor=burdeos)
+    t_sec = est('PreSec', fontName='Times-Bold', fontSize=17, leading=20, textColor=burdeos)
+    n_st = est('PreN', fontName='Helvetica', fontSize=8.4, leading=10.5,
+               textColor=colors.HexColor("#2B2B2B"))
+    peq = est('PrePeq', fontName='Helvetica', fontSize=9, leading=12, textColor=gris)
+    der = est('PreDer', parent=n_st, alignment=2)
+    der_b = est('PreDerB', parent=der, fontName='Helvetica-Bold')
+    cab_col = est('PreCabCol', fontName='Helvetica-Bold', fontSize=7.8, leading=10,
+                  textColor=gris)
+    cab_col_d = est('PreCabColD', parent=cab_col, alignment=2)
+
+    def _total(df_sec, col):
+        try:
+            if df_sec is None or df_sec.empty:
+                return 0.0
+            return float(df_sec.iloc[-1].get(col) or 0)
+        except Exception:
+            return 0.0
+    ing_p = _total(df_ing, 'Presupuestado (€)'); ing_e = _total(df_ing, 'Ejecutado (€)')
+    gas_p = _total(df_gas, 'Presupuestado (€)'); gas_e = _total(df_gas, 'Ejecutado (€)')
     res_p = ing_p - gas_p; res_e = ing_e - gas_e; res_d = res_e - res_p
-    story.append(Paragraph("<b>3. RESULTADO PRESUPUESTARIO GLOBAL (INGRESOS - GASTOS)</b>", b_st)); story.append(Spacer(1, 4))
-    t_res = [[Paragraph("<b><font color='white'>CONCEPTO</font></b>", n_st), Paragraph("<b><font color='white'>PRESUPUESTADO</font></b>", n_st), Paragraph("<b><font color='white'>EJECUTADO</font></b>", n_st), Paragraph("<b><font color='white'>DESVIACIÓN</font></b>", n_st)], [Paragraph("<b>SUPERÁVIT / DÉFICIT DEL EJERCICIO</b>", n_st), Paragraph(f"<b>{fmt_eur(res_p)}</b>", n_st), Paragraph(f"<b>{fmt_eur(res_e)}</b>", n_st), Paragraph(f"<b>{fmt_eur(res_d)}</b>", n_st)]]
-    tr = RLTable(t_res, colWidths=(230, 100, 100, 100)); tr.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('PADDING', (0,0), (-1,-1), 5), ('GRID', (0,0), (-1,-1), 0.6, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')])); story.append(tr); story.append(Spacer(1, 25))
-    tf = RLTable([[Paragraph("<b>___________________________</b><br/>Vº Bº El Hermano Mayor", ParagraphStyle('F1', alignment=1, fontSize=8)), Paragraph("<b>___________________________</b><br/>El Mayordomo", ParagraphStyle('F2', alignment=1, fontSize=8)), Paragraph("<b>___________________________</b><br/>El Secretario", ParagraphStyle('F3', alignment=1, fontSize=8))]], colWidths=(176, 176, 176)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
-    doc.build(story, onFirstPage=marca_agua_vertical, onLaterPages=marca_agua_vertical); buf.seek(0); return buf
+
+    def _escudo_reader():
+        try:
+            import base64 as _b64e
+            from reportlab.lib.utils import ImageReader
+            return ImageReader(io.BytesIO(_b64e.b64decode(_ESCUDO_BURDEOS_B64)))
+        except Exception:
+            return None
+    _escudo_img = _escudo_reader()
+
+    def marco(canvas, doc):
+        canvas.saveState()
+        w, h = A4
+        canvas.setFillColor(colors.white); canvas.rect(0, 0, w, h, stroke=0, fill=1)
+        canvas.setStrokeColor(burdeos); canvas.setLineWidth(1.6)
+        canvas.rect(24, 24, w - 48, h - 48, stroke=1, fill=0)
+        canvas.setStrokeColor(dorado); canvas.setLineWidth(0.7)
+        canvas.rect(29, 29, w - 58, h - 58, stroke=1, fill=0)
+        # Cabecera en cada pagina: escudo burdeos solido y nombre.
+        if _escudo_img is not None:
+            canvas.drawImage(_escudo_img, 48, h - 92, width=46, height=46,
+                             preserveAspectRatio=True, mask='auto')
+        canvas.setFillColor(burdeos); canvas.setFont("Helvetica-Bold", 12.5)
+        canvas.drawString(106, h - 62, "HERMANDAD DE NUESTRA SEÑORA")
+        canvas.drawString(106, h - 78, "DE LOS DESAMPARADOS")
+        canvas.setFillColor(gris); canvas.setFont("Times-Roman", 11)
+        canvas.drawRightString(w - 48, h - 70, "Parque Alcosa · Sevilla")
+        canvas.setStrokeColor(dorado); canvas.setLineWidth(1)
+        canvas.line(48, h - 100, w - 48, h - 100)
+        # Pie con linea fina; el numero de pagina lo pone _Numerado.
+        canvas.setStrokeColor(linea); canvas.setLineWidth(0.7)
+        canvas.line(48, 52, w - 48, 52)
+        canvas.setFont("Helvetica", 8); canvas.setFillColor(gris)
+        canvas.drawString(48, 40, "Hermandad de Nuestra Señora de los Desamparados · Área de Mayordomía")
+        canvas.restoreState()
+
+    from reportlab.pdfgen import canvas as _pdfcanvas
+    class _Numerado(_pdfcanvas.Canvas):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw); self._guardadas = []
+        def showPage(self):
+            self._guardadas.append(dict(self.__dict__)); self._startPage()
+        def save(self):
+            total = len(self._guardadas)
+            for estado in self._guardadas:
+                self.__dict__.update(estado)
+                self.setFont("Helvetica", 8); self.setFillColor(gris)
+                self.drawRightString(A4[0] - 48, 40, f"{self._pageNumber} / {total}")
+                super().showPage()
+            super().save()
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=48, leftMargin=48,
+                            topMargin=110, bottomMargin=58,
+                            title="Informe presupuestario global Cabildo General",
+                            author="Hermandad de Nuestra Señora de los Desamparados")
+    story = []
+    story.append(Paragraph("Estado comparativo presupuestario global", t_pag))
+    story.append(Spacer(1, 6))
+    story.append(Paragraph(
+        f"Cabildo General de Hermanos · Documento emitido el "
+        f"{_ahora().strftime('%d/%m/%Y %H:%M')} · Presupuestado frente a ejecutado, "
+        f"por partidas oficiales de Palacio.", peq))
+    story.append(Spacer(1, 12))
+    from reportlab.graphics.shapes import Drawing, Polygon, Line
+    _rombo = Drawing(324, 16); _rombo.hAlign = 'CENTER'
+    _rombo.add(Line(0, 8, 146, 8, strokeColor=dorado, strokeWidth=1))
+    _rombo.add(Line(178, 8, 324, 8, strokeColor=dorado, strokeWidth=1))
+    _rombo.add(Polygon([162, 15, 169, 8, 162, 1, 155, 8], fillColor=dorado, strokeColor=dorado))
+    story.append(_rombo); story.append(Spacer(1, 14))
+
+    # Tarjetas resumen con las mismas cifras de los totales.
+    def tarjeta(etiqueta, valor, nota, color):
+        return [Paragraph(f"<b>{etiqueta}</b>",
+                          est('PreEt', fontName='Helvetica-Bold', fontSize=8.5, textColor=gris)),
+                Paragraph(f"<b>{fmt_eur(valor)}</b>",
+                          est('PreVal', fontName='Times-Bold', fontSize=17, leading=20, textColor=color)),
+                Paragraph(nota, est('PreNota', parent=peq, fontSize=8, leading=10))]
+    signo_res = "+ " if res_e >= 0 else "− "
+    tarjetas = RLTable([[tarjeta("INGRESOS EJECUTADOS", ing_e,
+                                  f"Presupuestado {fmt_eur(ing_p)}", verde), '',
+                         tarjeta("GASTOS EJECUTADOS", gas_e,
+                                 f"Presupuestado {fmt_eur(gas_p)}", burdeos), '',
+                         [Paragraph("<b>RESULTADO EJECUTADO</b>",
+                                    est('PreEtR', fontName='Helvetica-Bold', fontSize=8.5,
+                                        textColor=colors.HexColor("#F3D9A4"))),
+                          Paragraph(f"<b>{signo_res}{fmt_eur(abs(res_e))}</b>",
+                                    est('PreValR', fontName='Times-Bold', fontSize=17, leading=20,
+                                        textColor=colors.white)),
+                          Paragraph(f"Presupuestado {fmt_eur(res_p)}",
+                                    est('PreNotaR', parent=peq, fontSize=8, leading=10,
+                                        textColor=colors.white))]]],
+                       colWidths=(148, 10, 148, 10, 148))
+    tarjetas.setStyle(TableStyle([
+        ('BOX', (0,0), (0,0), 0.8, linea), ('BOX', (2,0), (2,0), 0.8, linea),
+        ('BACKGROUND', (4,0), (4,0), burdeos_osc), ('BOX', (4,0), (4,0), 1, dorado),
+        ('ROUNDEDCORNERS', [7, 7, 7, 7]),
+        ('LEFTPADDING', (0,0), (-1,-1), 12), ('RIGHTPADDING', (0,0), (-1,-1), 10),
+        ('TOPPADDING', (0,0), (-1,-1), 10), ('BOTTOMPADDING', (0,0), (-1,-1), 11),
+        ('VALIGN', (0,0), (-1,-1), 'MIDDLE')]))
+    story.append(tarjetas); story.append(Spacer(1, 20))
+
+    def tabla_seccion(df_sec):
+        datos = [[Paragraph("PARTIDA / CONCEPTO", cab_col),
+                  Paragraph("PRESUPUESTADO", cab_col_d),
+                  Paragraph("EJECUTADO", cab_col_d),
+                  Paragraph("DIFERENCIA", cab_col_d)]]
+        filas_grupo = []
+        if df_sec is not None and not df_sec.empty:
+            filas = list(df_sec.iterrows())
+            for pos, (_idx, f) in enumerate(filas):
+                es_tot = (pos == len(filas) - 1)
+                partida = str(f.get('Partida') or '')
+                codigo = partida.split(' - ')[0].strip()
+                es_grupo = (not es_tot) and len(codigo) == 2 and codigo.isalpha()
+                if es_grupo:
+                    filas_grupo.append(len(datos))
+                if es_tot:
+                    est_p = est('PreTotP', parent=n_st, fontName='Helvetica-Bold',
+                                textColor=colors.white)
+                    est_n = est('PreTotN', parent=der_b, textColor=colors.white)
+                    texto = f"<b>{partida.upper()}</b>"
+                elif es_grupo:
+                    est_p = est('PreGrpP', parent=n_st, fontName='Helvetica-Bold',
+                                textColor=burdeos)
+                    est_n = est('PreGrpN', parent=der_b, textColor=burdeos)
+                    texto = f"<b>{partida}</b>"
+                else:
+                    est_p = est('PreDetP', parent=n_st, leftIndent=12)
+                    est_n = der
+                    texto = partida
+                datos.append([Paragraph(texto, est_p),
+                              Paragraph(fmt_eur(f.get('Presupuestado (€)')), est_n),
+                              Paragraph(fmt_eur(f.get('Ejecutado (€)')), est_n),
+                              Paragraph(fmt_eur(f.get('Diferencia (€)')), est_n)])
+        estilo = [('LEFTPADDING', (0,0), (-1,-1), 10), ('RIGHTPADDING', (0,0), (-1,-1), 10),
+                  ('TOPPADDING', (0,0), (-1,-1), 3.4), ('BOTTOMPADDING', (0,0), (-1,-1), 3.4),
+                  ('LINEBELOW', (0,0), (-1,0), 1, dorado),
+                  ('BACKGROUND', (0,-1), (-1,-1), burdeos_osc),
+                  ('ROUNDEDCORNERS', [6, 6, 6, 6]),
+                  ('VALIGN', (0,0), (-1,-1), 'MIDDLE')]
+        for i in range(1, len(datos) - 1, 2):
+            if i not in filas_grupo:
+                estilo.append(('BACKGROUND', (0,i), (-1,i), fondo_alt))
+        for i in filas_grupo:
+            estilo.append(('BACKGROUND', (0,i), (-1,i), fondo_grupo))
+        t = RLTable(datos, colWidths=(204, 94, 86, 80), repeatRows=1)
+        t.setStyle(TableStyle(estilo))
+        return t
+
+    for titulo_sec, df_sec, color_sec in (("1. Estado de ingresos", df_ing, verde),
+                                          ("2. Estado de gastos", df_gas, burdeos)):
+        story.append(Paragraph(titulo_sec,
+                               est('PreSecT', parent=t_sec, textColor=color_sec)))
+        story.append(Spacer(1, 8))
+        story.append(tabla_seccion(df_sec))
+        story.append(Spacer(1, 20))
+
+    story.append(Paragraph("3. Resultado presupuestario global",
+                           est('PreSecR', parent=t_sec)))
+    story.append(Spacer(1, 6))
+    story.append(Paragraph("Ingresos − gastos, presupuestado frente a ejecutado.", peq))
+    story.append(Spacer(1, 12))
+    res_t = RLTable([
+        [Paragraph("<b>CONCEPTO</b>", est('PreResCab', parent=cab_col,
+                                           textColor=colors.HexColor("#F3D9A4"))),
+         Paragraph("<b>PRESUPUESTADO</b>", est('PreResCabD', parent=cab_col_d,
+                                               textColor=colors.HexColor("#F3D9A4"))),
+         Paragraph("<b>EJECUTADO</b>", est('PreResCabD2', parent=cab_col_d,
+                                            textColor=colors.HexColor("#F3D9A4"))),
+         Paragraph("<b>DESVIACIÓN</b>", est('PreResCabD3', parent=cab_col_d,
+                                             textColor=colors.HexColor("#F3D9A4")))],
+        [Paragraph("<b>SUPERÁVIT / DÉFICIT DEL EJERCICIO</b>",
+                   est('PreResP', parent=n_st, fontName='Helvetica-Bold',
+                       textColor=colors.white)),
+         Paragraph(f"<b>{fmt_eur(res_p)}</b>", est('PreResN', parent=der_b,
+                                                   textColor=colors.white)),
+         Paragraph(f"<b>{fmt_eur(res_e)}</b>", est('PreResN2', parent=der_b,
+                                                   textColor=colors.white)),
+         Paragraph(f"<b>{fmt_eur(res_d)}</b>", est('PreResN3', parent=der_b,
+                                                   textColor=colors.white))]],
+        colWidths=(196, 100, 88, 80))
+    res_t.setStyle(TableStyle([
+        ('BACKGROUND', (0,0), (-1,-1), burdeos_osc),
+        ('BOX', (0,0), (-1,-1), 1, dorado), ('ROUNDEDCORNERS', [8, 8, 8, 8]),
+        ('LINEBELOW', (0,0), (-1,0), 0.7, dorado),
+        ('LEFTPADDING', (0,0), (-1,-1), 12), ('RIGHTPADDING', (0,0), (-1,-1), 12),
+        ('TOPPADDING', (0,0), (-1,0), 10), ('BOTTOMPADDING', (0,0), (-1,0), 6),
+        ('TOPPADDING', (0,1), (-1,1), 8), ('BOTTOMPADDING', (0,1), (-1,1), 12),
+        ('VALIGN', (0,0), (-1,-1), 'MIDDLE')]))
+    story.append(res_t); story.append(Spacer(1, 16))
+    story.append(Paragraph(
+        "Diferencia en ingresos = ejecutado − presupuestado; en gastos = "
+        "presupuestado − ejecutado. Este informe interno es para el Cabildo "
+        "General de Hermanos; el impreso oficial de Palacio se presenta "
+        "aparte, con su formato propio.", peq))
+    story.append(Spacer(1, 36))
+    def firma(cargo):
+        return [Paragraph(cargo, est('PreFirma', fontName='Helvetica-Bold', fontSize=10.5,
+                                      leading=14, textColor=burdeos)),
+                Paragraph("Firma y sello", peq)]
+    firmas = RLTable([[firma("Vº Bº El Hermano Mayor"), '', firma("El Mayordomo"), '',
+                       firma("El Secretario")]],
+                     colWidths=(140, 22, 140, 22, 140))
+    firmas.setStyle(TableStyle([
+        ('LINEABOVE', (0,0), (0,0), 1, burdeos),
+        ('LINEABOVE', (2,0), (2,0), 1, burdeos),
+        ('LINEABOVE', (4,0), (4,0), 1, burdeos),
+        ('LEFTPADDING', (0,0), (-1,-1), 0), ('RIGHTPADDING', (0,0), (-1,-1), 0),
+        ('TOPPADDING', (0,0), (-1,-1), 8), ('VALIGN', (0,0), (-1,-1), 'TOP')]))
+    story.append(firmas)
+    doc.build(story, onFirstPage=marco, onLaterPages=marco, canvasmaker=_Numerado)
+    buf.seek(0)
+    return buf
 # Escudo monocolor burdeos sobre blanco para el informe interno de
 # cabildo (fondo blanco imprimible), reducido para no hinchar el codigo.
 _ESCUDO_BURDEOS_B64 = (
