@@ -313,6 +313,189 @@ def _logo_archidiocesis(ancho=66):
     img.hAlign = 'RIGHT'
     return img
 
+# --- Acabado profesional comun de los PDF internos -----------------------
+# Fondo blanco verdadero para imprimir en folio blanco normal, escudo
+# monocolor burdeos solido, marco burdeos/dorado, cabecera y pie con
+# pagina/total, titulos en serif con rombo dorado, tablas limpias sin
+# rejilla pesada y totales en barra burdeos. Es el mismo acabado del
+# informe anual y del presupuestario global de cabildo. El impreso
+# oficial de Palacio NO usa esto: sigue el formato de la Archidiocesis.
+_BURDEOS = colors.HexColor("#800020")
+_BURDEOS_OSC = colors.HexColor("#5C0017")
+_DORADO = colors.HexColor("#C9A227")
+_GRIS_PDF = colors.HexColor("#6B5D54")
+_VERDE_PDF = colors.HexColor("#1B6B3A")
+_LINEA_PDF = colors.HexColor("#E3D5CC")
+_FONDO_GRUPO = colors.HexColor("#F3E6E9")
+_FONDO_ALT = colors.HexColor("#F7F3F0")
+
+def _escudo_burdeos_reader():
+    try:
+        import base64 as _b64e
+        from reportlab.lib.utils import ImageReader
+        return ImageReader(io.BytesIO(_b64e.b64decode(_ESCUDO_BURDEOS_B64)))
+    except Exception:
+        return None
+
+def _marco_profesional(canvas, doc):
+    """Marco, cabecera y pie en cada pagina (vertical u horizontal)."""
+    canvas.saveState()
+    w, h = canvas._pagesize
+    canvas.setFillColor(colors.white); canvas.rect(0, 0, w, h, stroke=0, fill=1)
+    canvas.setStrokeColor(_BURDEOS); canvas.setLineWidth(1.6)
+    canvas.rect(24, 24, w - 48, h - 48, stroke=1, fill=0)
+    canvas.setStrokeColor(_DORADO); canvas.setLineWidth(0.7)
+    canvas.rect(29, 29, w - 58, h - 58, stroke=1, fill=0)
+    _esc = _escudo_burdeos_reader()
+    if _esc is not None:
+        canvas.drawImage(_esc, 48, h - 92, width=46, height=46,
+                         preserveAspectRatio=True, mask='auto')
+    canvas.setFillColor(_BURDEOS); canvas.setFont("Helvetica-Bold", 12.5)
+    canvas.drawString(106, h - 62, "HERMANDAD DE NUESTRA SEÑORA")
+    canvas.drawString(106, h - 78, "DE LOS DESAMPARADOS")
+    canvas.setFillColor(_GRIS_PDF); canvas.setFont("Times-Roman", 11)
+    canvas.drawRightString(w - 48, h - 70, "Parque Alcosa · Sevilla")
+    canvas.setStrokeColor(_DORADO); canvas.setLineWidth(1)
+    canvas.line(48, h - 100, w - 48, h - 100)
+    canvas.setStrokeColor(_LINEA_PDF); canvas.setLineWidth(0.7)
+    canvas.line(48, 52, w - 48, 52)
+    canvas.setFont("Helvetica", 8); canvas.setFillColor(_GRIS_PDF)
+    canvas.drawString(48, 40, "Hermandad de Nuestra Señora de los Desamparados · Área de Mayordomía")
+    canvas.restoreState()
+
+from reportlab.pdfgen import canvas as _pdfcanvas_prof
+class _CanvasNumerado(_pdfcanvas_prof.Canvas):
+    """Anade «pagina / total» en el pie, en vertical u horizontal."""
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw); self._guardadas = []
+    def showPage(self):
+        self._guardadas.append(dict(self.__dict__)); self._startPage()
+    def save(self):
+        total = len(self._guardadas)
+        for estado in self._guardadas:
+            self.__dict__.update(estado)
+            self.setFont("Helvetica", 8); self.setFillColor(_GRIS_PDF)
+            self.drawRightString(self._pagesize[0] - 48, 40,
+                                 f"{self._pageNumber} / {total}")
+            super().showPage()
+        super().save()
+
+def _estilos_prof(prefijo):
+    styles = getSampleStyleSheet()
+    def est(nombre, **kw):
+        base = kw.pop('parent', styles['Normal'])
+        return ParagraphStyle(prefijo + nombre, parent=base, **kw)
+    e = {}
+    e['titulo'] = est('Tit', fontName='Times-Bold', fontSize=22, leading=26, textColor=_BURDEOS)
+    e['seccion'] = est('Sec', fontName='Times-Bold', fontSize=17, leading=20, textColor=_BURDEOS)
+    e['normal'] = est('N', fontName='Helvetica', fontSize=8.4, leading=10.5,
+                      textColor=colors.HexColor("#2B2B2B"))
+    e['peq'] = est('Peq', fontName='Helvetica', fontSize=9, leading=12, textColor=_GRIS_PDF)
+    e['der'] = est('Der', parent=e['normal'], alignment=2)
+    e['der_b'] = est('DerB', parent=e['der'], fontName='Helvetica-Bold')
+    e['cab'] = est('Cab', fontName='Helvetica-Bold', fontSize=7.8, leading=10, textColor=_GRIS_PDF)
+    e['cab_d'] = est('CabD', parent=e['cab'], alignment=2)
+    e['est'] = est
+    return e
+
+def _rombo_dorado(ancho=324):
+    from reportlab.graphics.shapes import Drawing, Polygon, Line
+    mitad = ancho / 2
+    d = Drawing(ancho, 16); d.hAlign = 'CENTER'
+    d.add(Line(0, 8, mitad - 16, 8, strokeColor=_DORADO, strokeWidth=1))
+    d.add(Line(mitad + 16, 8, ancho, 8, strokeColor=_DORADO, strokeWidth=1))
+    d.add(Polygon([mitad, 15, mitad + 7, 8, mitad, 1, mitad - 7, 8],
+                  fillColor=_DORADO, strokeColor=_DORADO))
+    return d
+
+def _cabecera_doc(story, e, titulo, subtitulo, ancho_rombo=324):
+    story.append(Paragraph(titulo, e['titulo']))
+    story.append(Spacer(1, 6))
+    story.append(Paragraph(subtitulo, e['peq']))
+    story.append(Spacer(1, 12))
+    story.append(_rombo_dorado(ancho_rombo)); story.append(Spacer(1, 14))
+
+def _tarjetas_resumen(e, tarjetas, ancho_total):
+    """tarjetas: lista de (etiqueta, valor_txt, nota, color, destacada)."""
+    est = e['est']; n = len(tarjetas); hueco = 10
+    ancho = (ancho_total - hueco * (n - 1)) / n
+    celdas, anchos = [], []
+    for i, (etiqueta, valor, nota, color, destacada) in enumerate(tarjetas):
+        if i:
+            celdas.append(''); anchos.append(hueco)
+        c_et = colors.HexColor("#F3D9A4") if destacada else _GRIS_PDF
+        c_val = colors.white if destacada else color
+        c_nota = colors.white if destacada else _GRIS_PDF
+        celdas.append([
+            Paragraph(f"<b>{etiqueta}</b>", est(f'TEt{i}', fontName='Helvetica-Bold',
+                                               fontSize=8.5, textColor=c_et)),
+            Paragraph(f"<b>{valor}</b>", est(f'TVal{i}', fontName='Times-Bold',
+                                            fontSize=17, leading=20, textColor=c_val)),
+            Paragraph(nota, est(f'TNota{i}', parent=e['peq'], fontSize=8, leading=10,
+                                textColor=c_nota))])
+        anchos.append(ancho)
+    t = RLTable([celdas], colWidths=tuple(anchos))
+    estilo = [('ROUNDEDCORNERS', [7, 7, 7, 7]),
+              ('LEFTPADDING', (0,0), (-1,-1), 12), ('RIGHTPADDING', (0,0), (-1,-1), 10),
+              ('TOPPADDING', (0,0), (-1,-1), 10), ('BOTTOMPADDING', (0,0), (-1,-1), 11),
+              ('VALIGN', (0,0), (-1,-1), 'MIDDLE')]
+    for i, (_et, _v, _no, _c, destacada) in enumerate(tarjetas):
+        col = i * 2
+        if destacada:
+            estilo += [('BACKGROUND', (col,0), (col,0), _BURDEOS_OSC),
+                       ('BOX', (col,0), (col,0), 1, _DORADO)]
+        else:
+            estilo.append(('BOX', (col,0), (col,0), 0.8, _LINEA_PDF))
+    t.setStyle(TableStyle(estilo))
+    return t
+
+def _tabla_limpia(datos, col_widths, filas_total=(), filas_grupo=(),
+                  repeat_header=True, spans=()):
+    """Tabla sin rejilla: cabecera con linea dorada, filas alternas,
+    grupos sobre fondo suave y totales en barra burdeos."""
+    estilo = [('LEFTPADDING', (0,0), (-1,-1), 8), ('RIGHTPADDING', (0,0), (-1,-1), 8),
+              ('TOPPADDING', (0,0), (-1,-1), 3.4), ('BOTTOMPADDING', (0,0), (-1,-1), 3.4),
+              ('LINEBELOW', (0,0), (-1,0), 1, _DORADO),
+              ('ROUNDEDCORNERS', [6, 6, 6, 6]),
+              ('VALIGN', (0,0), (-1,-1), 'MIDDLE')]
+    for i in range(1, len(datos)):
+        if i in filas_total or i in filas_grupo:
+            continue
+        if i % 2 == 1:
+            estilo.append(('BACKGROUND', (0,i), (-1,i), _FONDO_ALT))
+    for i in filas_grupo:
+        estilo.append(('BACKGROUND', (0,i), (-1,i), _FONDO_GRUPO))
+    for i in filas_total:
+        estilo.append(('BACKGROUND', (0,i), (-1,i), _BURDEOS_OSC))
+    for _span in spans:
+        estilo.append(('SPAN',) + tuple(_span))
+    t = RLTable(datos, colWidths=col_widths, repeatRows=1 if repeat_header else 0)
+    t.setStyle(TableStyle(estilo))
+    return t
+
+def _firmas_prof(e, cargos, ancho_total):
+    est = e['est']; n = len(cargos); hueco = 22
+    ancho = (ancho_total - hueco * (n - 1)) / n
+    celdas, anchos, estilo = [], [], [
+        ('LEFTPADDING', (0,0), (-1,-1), 0), ('RIGHTPADDING', (0,0), (-1,-1), 0),
+        ('TOPPADDING', (0,0), (-1,-1), 8), ('VALIGN', (0,0), (-1,-1), 'TOP')]
+    for i, cargo in enumerate(cargos):
+        if i:
+            celdas.append(''); anchos.append(hueco)
+        celdas.append([Paragraph(cargo, est(f'Firma{i}', fontName='Helvetica-Bold',
+                                            fontSize=10.5, leading=14, textColor=_BURDEOS)),
+                       Paragraph("Firma y sello", e['peq'])])
+        anchos.append(ancho)
+        estilo.append(('LINEABOVE', (i * 2, 0), (i * 2, 0), 1, _BURDEOS))
+    t = RLTable([celdas], colWidths=tuple(anchos))
+    t.setStyle(TableStyle(estilo))
+    return t
+
+def _doc_prof(buf, pagesize, titulo):
+    return SimpleDocTemplate(buf, pagesize=pagesize, rightMargin=48, leftMargin=48,
+                             topMargin=110, bottomMargin=58, title=titulo,
+                             author="Hermandad de Nuestra Señora de los Desamparados")
+
 def marca_agua_vertical(canvas, doc):
     if os.path.exists("escudo.png"):
         canvas.saveState(); canvas.setFillAlpha(0.08); canvas.setStrokeAlpha(0.08)
@@ -358,104 +541,266 @@ def generar_pdf_recibo(row):
             tf = RLTable([[Paragraph("<b>___________________________</b><br/>Páguese, El Mayordomo", ParagraphStyle('F1', alignment=1, fontSize=10)), Paragraph("<b>___________________________</b><br/>Recibí, El Beneficiario / Perceptor", ParagraphStyle('F2', alignment=1, fontSize=10))]], colWidths=(250, 250)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
         if i == 0: story.append(PageBreak())
     doc.build(story, onFirstPage=marca_agua_vertical, onLaterPages=marca_agua_vertical); buf.seek(0); return buf
-def generar_pdf_resumen(df, titulo_reporte, agrupar=False):
+def generar_pdf_resumen(df, titulo_reporte, agrupar=False, formato_profesional=True):
+    """Libro Diario / extracto de cuentas en PDF horizontal, con el
+    acabado profesional de los informes de cabildo y fondo blanco
+    imprimible. Mismo contenido y cifras que antes."""
+    from reportlab.lib.pagesizes import A4, landscape as _landscape
     titulo_reporte = _esc(titulo_reporte)
     df = _df_seguro(df)
-    buf = io.BytesIO(); doc = SimpleDocTemplate(buf, pagesize=landscape(letter), rightMargin=30, leftMargin=30, topMargin=30, bottomMargin=30); story = list(); styles = getSampleStyleSheet(); burdeos = colors.HexColor("#800020")
-    t_st = ParagraphStyle('T', parent=styles['Heading1'], fontSize=15, leading=18, alignment=1, textColor=burdeos); s_st = ParagraphStyle('S', parent=styles['Normal'], fontSize=9, leading=12, alignment=1, textColor=colors.gray); n_st = ParagraphStyle('N', parent=styles['Normal'], fontSize=8, leading=11)
-    if os.path.exists("escudo.png"):
-        try: img = RLImage("escudo.png", width=55, height=55); img.hAlign = 'CENTER'; story.append(img); story.append(Spacer(1, 6))
-        except: pass
-    story.append(Paragraph("<b>HERMANDAD DE NUESTRA SEÑORA DE LOS DESAMPARADOS</b>", t_st)); story.append(Paragraph(f"Extracto de Cuentas Oficial - {titulo_reporte} | Emitido: {_ahora().strftime('%d/%m/%Y %H:%M')}", s_st)); story.append(Spacer(1, 14))
-    t_datos = [[Paragraph("<b><font color='white'>Fecha</font></b>", n_st), Paragraph("<b><font color='white'>Tipo</font></b>", n_st), Paragraph("<b><font color='white'>Cuenta</font></b>", n_st), Paragraph("<b><font color='white'>Partida</font></b>", n_st), Paragraph("<b><font color='white'>Concepto / Detalle</font></b>", n_st), Paragraph("<b><font color='white'>Forma Pago</font></b>", n_st), Paragraph("<b><font color='white'>Importe</font></b>", n_st)]]
+    e = _estilos_prof('Res'); est = e['est']
+    n_st, der, der_b = e['normal'], e['der'], e['der_b']
+    buf = io.BytesIO()
+    doc = _doc_prof(buf, _landscape(A4), "Extracto de cuentas")
+    ancho = _landscape(A4)[0] - 96
+    story = []
+    _cabecera_doc(story, e, "Extracto de cuentas",
+                  f"{titulo_reporte} · Documento emitido el "
+                  f"{_ahora().strftime('%d/%m/%Y %H:%M')}", ancho_rombo=420)
+
+    def fila_mov(f):
+        v = _liquidado_fila(f)
+        es_gasto = f.get('Tipo') == 'Gasto'
+        v_str = f"-{fmt_eur(v)}" if es_gasto else f"{fmt_eur(v)}"
+        prov_txt = str(f.get('Proveedor', '') or '').strip()
+        det = f"<b>[{prov_txt}]</b> {f.get('Concepto')}" if prov_txt else str(f.get('Concepto'))
+        color = _BURDEOS if es_gasto else _VERDE_PDF
+        return [Paragraph(_fecha_es(f.get('Fecha')), n_st),
+                Paragraph(str(f.get('Tipo')), n_st),
+                Paragraph(str(f.get('Cuenta')), n_st),
+                Paragraph(str(f.get('Partida'))[:34], n_st),
+                Paragraph(det[:80] + _nota_falta(f), n_st),
+                Paragraph(str(f.get('Forma Pago')), n_st),
+                Paragraph(v_str, est('ResImp', parent=der, textColor=color))], v, es_gasto
+
+    datos = [[Paragraph("FECHA", e['cab']), Paragraph("TIPO", e['cab']),
+              Paragraph("CUENTA", e['cab']), Paragraph("PARTIDA", e['cab']),
+              Paragraph("CONCEPTO / DETALLE", e['cab']),
+              Paragraph("FORMA DE PAGO", e['cab']),
+              Paragraph("IMPORTE", e['cab_d'])]]
     t_ing, t_gas = 0.0, 0.0
-    if agrupar:
-        df_proc = df.sort_values(by=['Partida', 'Fecha'], ascending=[True, True])
-        for part_nom, grupo in df_proc.groupby('Partida', sort=False):
-            sub_ing, sub_gas = 0.0, 0.0
-            for _, f in grupo.iterrows():
-                v = _liquidado_fila(f); v_str = f"-{fmt_eur(v)}" if f.get('Tipo') == 'Gasto' else f"{fmt_eur(v)}"
-                if f.get('Tipo') == 'Gasto': t_gas += v; sub_gas += v
-                else: t_ing += v; sub_ing += v
-                prov_txt = str(f.get('Proveedor', '') or '').strip()
-                det_completo = f"<b>[{prov_txt}]</b> {f.get('Concepto')}" if prov_txt else str(f.get('Concepto'))
-                t_datos.append([Paragraph(_fecha_es(f.get('Fecha')), n_st), Paragraph(str(f.get('Tipo')), n_st), Paragraph(str(f.get('Cuenta')), n_st), Paragraph(str(f.get('Partida'))[:28], n_st), Paragraph(det_completo[:70] + _nota_falta(f), n_st), Paragraph(str(f.get('Forma Pago')), n_st), Paragraph(v_str, n_st)])
-            sub_neto = sub_ing - sub_gas
-            sub_str = f"-{fmt_eur(abs(sub_neto))}" if sub_neto < 0 else f"{fmt_eur(sub_neto)}"
-            t_datos.append([Paragraph(f"<b>SUBTOTAL {str(part_nom).upper()}</b>", n_st), "", "", "", "", "", Paragraph(f"<b>{sub_str}</b>", n_st)])
-    else:
-        for _, f in df.iterrows():
-            v = _liquidado_fila(f); v_str = f"-{fmt_eur(v)}" if f.get('Tipo') == 'Gasto' else f"{fmt_eur(v)}"
-            if f.get('Tipo') == 'Gasto': t_gas += v
-            else: t_ing += v
-            prov_txt = str(f.get('Proveedor', '') or '').strip()
-            det_completo = f"<b>[{prov_txt}]</b> {f.get('Concepto')}" if prov_txt else str(f.get('Concepto'))
-            t_datos.append([Paragraph(_fecha_es(f.get('Fecha')), n_st), Paragraph(str(f.get('Tipo')), n_st), Paragraph(str(f.get('Cuenta')), n_st), Paragraph(str(f.get('Partida'))[:28], n_st), Paragraph(det_completo[:70] + _nota_falta(f), n_st), Paragraph(str(f.get('Forma Pago')), n_st), Paragraph(v_str, n_st)])
-
-    t_datos.append([Paragraph("<b>TOTAL INGRESOS FILTRADOS</b>", n_st), "", "", "", "", "", Paragraph(f"<b>{fmt_eur(t_ing)}</b>", n_st)])
-    t_datos.append([Paragraph("<b>TOTAL GASTOS FILTRADOS</b>", n_st), "", "", "", "", "", Paragraph(f"<b>-{fmt_eur(t_gas)}</b>", n_st)])
-    t_datos.append([Paragraph("<b>RESULTADO NETO DEL EXTRACTO</b>", n_st), "", "", "", "", "", Paragraph(f"<b>{fmt_eur((t_ing - t_gas))}</b>", n_st)])
-    t = RLTable(t_datos, colWidths=(75, 45, 45, 120, 250, 115, 70)); t.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('BOTTOMPADDING', (0,0), (-1,-1), 4), ('TOPPADDING', (0,0), (-1,-1), 4), ('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('LINEABOVE', (0,-3), (-1,-3), 1.2, burdeos)])); story.append(t)
-
+    filas_grupo = []
+    if df is not None and not df.empty:
+        if agrupar:
+            df_proc = df.sort_values(by=['Partida', 'Fecha'], ascending=[True, True])
+            for part_nom, grupo in df_proc.groupby('Partida', sort=False):
+                sub_ing, sub_gas = 0.0, 0.0
+                for _, f in grupo.iterrows():
+                    fila, v, es_gasto = fila_mov(f)
+                    datos.append(fila)
+                    if es_gasto: t_gas += v; sub_gas += v
+                    else: t_ing += v; sub_ing += v
+                sub_neto = sub_ing - sub_gas
+                sub_str = f"-{fmt_eur(abs(sub_neto))}" if sub_neto < 0 else f"{fmt_eur(sub_neto)}"
+                filas_grupo.append(len(datos))
+                g_st = est('ResGrp', parent=n_st, fontName='Helvetica-Bold', textColor=_BURDEOS)
+                g_der = est('ResGrpD', parent=der_b, textColor=_BURDEOS)
+                datos.append([Paragraph(f"<b>SUBTOTAL {str(part_nom).upper()}</b>", g_st),
+                              "", "", "", "", "",
+                              Paragraph(f"<b>{sub_str}</b>", g_der)])
+        else:
+            for _, f in df.iterrows():
+                fila, v, es_gasto = fila_mov(f)
+                datos.append(fila)
+                if es_gasto: t_gas += v
+                else: t_ing += v
+    neto = t_ing - t_gas
+    signo = "+ " if neto >= 0 else "− "
+    story.append(_tarjetas_resumen(e, [
+        ("TOTAL INGRESOS FILTRADOS", fmt_eur(t_ing), "Solo lo cobrado", _VERDE_PDF, False),
+        ("TOTAL GASTOS FILTRADOS", fmt_eur(t_gas), "Solo lo pagado", _BURDEOS, False),
+        ("RESULTADO NETO DEL EXTRACTO", f"{signo}{fmt_eur(abs(neto))}",
+         "Ingresos − gastos", _BURDEOS, True)], ancho))
+    story.append(Spacer(1, 18))
+    tot_st = est('ResTot', parent=n_st, fontName='Helvetica-Bold', textColor=colors.white)
+    tot_der = est('ResTotD', parent=der_b, textColor=colors.white)
+    filas_total = []
+    for etiqueta, valor in (("TOTAL INGRESOS FILTRADOS", fmt_eur(t_ing)),
+                            ("TOTAL GASTOS FILTRADOS", f"-{fmt_eur(t_gas)}"),
+                            ("RESULTADO NETO DEL EXTRACTO", fmt_eur(neto))):
+        filas_total.append(len(datos))
+        datos.append([Paragraph(f"<b>{etiqueta}</b>", tot_st), "", "", "", "", "",
+                      Paragraph(f"<b>{valor}</b>", tot_der)])
+    _spans = [((0, i), (5, i)) for i in filas_total + filas_grupo]
+    story.append(_tabla_limpia(datos, (72, 52, 52, 150, 250, 90, 80),
+                               filas_total=filas_total, filas_grupo=filas_grupo,
+                               spans=_spans))
     try:
         df_t_pdf = leer_tabla_turso("SELECT id, fecha, origen, destino, importe, concepto FROM traspasos_internos ORDER BY id ASC")
         if not df_t_pdf.empty:
-            story.append(Spacer(1, 18))
-            story.append(Paragraph("<b>MOVIMIENTOS INTERNOS DE TESORERÍA (TRASPASOS ENTRE CAJA Y BANCO)</b>", ParagraphStyle('SubT', parent=styles['Normal'], fontSize=9, textColor=burdeos)))
-            story.append(Spacer(1, 6))
-            t_trasp = [[Paragraph("<b><font color='white'>Nº</font></b>", n_st), Paragraph("<b><font color='white'>Fecha</font></b>", n_st), Paragraph("<b><font color='white'>Origen</font></b>", n_st), Paragraph("<b><font color='white'>Destino</font></b>", n_st), Paragraph("<b><font color='white'>Motivo / Concepto</font></b>", n_st), Paragraph("<b><font color='white'>Importe</font></b>", n_st)]]
+            story.append(Spacer(1, 22))
+            story.append(Paragraph("Movimientos internos de tesorería", e['seccion']))
+            story.append(Spacer(1, 4))
+            story.append(Paragraph("Traspasos entre caja y banco; no son ingresos ni gastos.",
+                                   e['peq']))
+            story.append(Spacer(1, 10))
+            t_trasp = [[Paragraph("Nº", e['cab']), Paragraph("FECHA", e['cab']),
+                        Paragraph("ORIGEN", e['cab']), Paragraph("DESTINO", e['cab']),
+                        Paragraph("MOTIVO / CONCEPTO", e['cab']),
+                        Paragraph("IMPORTE", e['cab_d'])]]
             for _, ft in df_t_pdf.iterrows():
-                t_trasp.append([Paragraph(f"#{ft.get('id')}", n_st), Paragraph(_fecha_es(ft.get('fecha')), n_st), Paragraph(str(ft.get('origen')), n_st), Paragraph(str(ft.get('destino')), n_st), Paragraph(str(ft.get('concepto'))[:65], n_st), Paragraph(f"{fmt_eur(float(ft.get('importe')))}", n_st)])
-            tt = RLTable(t_trasp, colWidths=(45, 85, 75, 75, 360, 80)); tt.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('BOTTOMPADDING', (0,0), (-1,-1), 4), ('TOPPADDING', (0,0), (-1,-1), 4), ('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')])); story.append(tt)
-    except:
+                t_trasp.append([Paragraph(f"#{ft.get('id')}", n_st),
+                                Paragraph(_fecha_es(ft.get('fecha')), n_st),
+                                Paragraph(_esc(ft.get('origen')), n_st),
+                                Paragraph(_esc(ft.get('destino')), n_st),
+                                Paragraph(_esc(ft.get('concepto'))[:75], n_st),
+                                Paragraph(fmt_eur(float(ft.get('importe'))), der)])
+            story.append(_tabla_limpia(t_trasp, (45, 85, 85, 85, 366, 80)))
+    except Exception:
         pass
-    doc.build(story, onFirstPage=marca_agua_horizontal, onLaterPages=marca_agua_horizontal); buf.seek(0); return buf
-def generar_pdf_cierre(df, anio, c_ini, b_ini, c_fin, b_fin):
+    doc.build(story, onFirstPage=_marco_profesional,
+              onLaterPages=_marco_profesional, canvasmaker=_CanvasNumerado)
+    buf.seek(0); return buf
+
+def generar_pdf_cierre(df, anio, c_ini, b_ini, c_fin, b_fin, formato_profesional=True):
+    """Acta de cierre de ejercicio en PDF horizontal, acabado
+    profesional y fondo blanco imprimible. Mismo contenido y cifras."""
+    from reportlab.lib.pagesizes import A4, landscape as _landscape
     anio = _esc(anio)
     df = _df_seguro(df)
-    buf = io.BytesIO(); doc = SimpleDocTemplate(buf, pagesize=landscape(letter), rightMargin=30, leftMargin=30, topMargin=30, bottomMargin=30); story = list(); styles = getSampleStyleSheet(); burdeos = colors.HexColor("#800020")
-    t_st = ParagraphStyle('T', parent=styles['Heading1'], fontSize=16, leading=20, alignment=1, textColor=burdeos); s_st = ParagraphStyle('S', parent=styles['Normal'], fontSize=10, leading=13, alignment=1, textColor=colors.gray); n_st = ParagraphStyle('N', parent=styles['Normal'], fontSize=8, leading=11); b_st = ParagraphStyle('B', parent=styles['Normal'], fontSize=9, leading=12)
-    if os.path.exists("escudo.png"):
-        try: img = RLImage("escudo.png", width=65, height=65); img.hAlign = 'CENTER'; story.append(img); story.append(Spacer(1, 6))
-        except: pass
-    story.append(Paragraph("<b>HERMANDAD DE NUESTRA SEÑORA DE LOS DESAMPARADOS</b>", t_st))
-    story.append(Paragraph(f"<b>ACTA OFICIAL DE CIERRE DE EJERCICIO CONTABLE — AÑO {anio}</b>", ParagraphStyle('SubC', alignment=1, fontSize=11, textColor=burdeos)))
-    story.append(Paragraph(f"Documento emitido el: {_ahora().strftime('%d/%m/%Y %H:%M')}", s_st)); story.append(Spacer(1, 14))
-    _liq_cierre = _serie_liquidado(df)
-    t_ing = _liq_cierre[df['Tipo'] == 'Ingreso'].sum(); t_gas = _liq_cierre[df['Tipo'] == 'Gasto'].sum()
-    ing_c = _liq_cierre[(df['Cuenta']=='Caja') & (df['Tipo']=='Ingreso')].sum(); ing_b = _liq_cierre[(df['Cuenta']=='Banco') & (df['Tipo']=='Ingreso')].sum()
-    gas_c = _liq_cierre[(df['Cuenta']=='Caja') & (df['Tipo']=='Gasto')].sum(); gas_b = _liq_cierre[(df['Cuenta']=='Banco') & (df['Tipo']=='Gasto')].sum()
-    res_data = [[Paragraph("<b><font color='white'>CONCEPTO DE TESORERÍA</font></b>", b_st), Paragraph("<b><font color='white'>CAJA FÍSICA</font></b>", b_st), Paragraph("<b><font color='white'>CUENTA BANCARIA</font></b>", b_st), Paragraph("<b><font color='white'>TOTAL COFRADÍA</font></b>", b_st)], [Paragraph("Saldo Inicial de Apertura", b_st), Paragraph(f"{fmt_eur(c_ini)}", b_st), Paragraph(f"{fmt_eur(b_ini)}", b_st), Paragraph(f"{fmt_eur((c_ini + b_ini))}", b_st)], [Paragraph("Total Ingresos del Ejercicio", b_st), Paragraph(f"+{fmt_eur(ing_c)}", b_st), Paragraph(f"+{fmt_eur(ing_b)}", b_st), Paragraph(f"+{fmt_eur(t_ing)}", b_st)], [Paragraph("Total Gastos del Ejercicio", b_st), Paragraph(f"-{fmt_eur(gas_c)}", b_st), Paragraph(f"-{fmt_eur(gas_b)}", b_st), Paragraph(f"-{fmt_eur(t_gas)}", b_st)], [Paragraph("<b>SALDO FINAL AL CIERRE (Traspasado a Nuevo Curso)</b>", b_st), Paragraph(f"<b>{fmt_eur(c_fin)}</b>", b_st), Paragraph(f"<b>{fmt_eur(b_fin)}</b>", b_st), Paragraph(f"<b>{fmt_eur((c_fin + b_fin))}</b>", b_st)]]
-    tr = RLTable(res_data, colWidths=(280, 145, 145, 150)); tr.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('GRID', (0,0), (-1,-1), 0.6, colors.grey), ('PADDING', (0,0), (-1,-1), 6), ('LINEABOVE', (0,-1), (-1,-1), 1.5, burdeos)])); story.append(tr); story.append(Spacer(1, 18))
-    story.append(Paragraph("<b>DETALLE COMPLETO DE MOVIMIENTOS DEL EJERCICIO CERRADO</b>", b_st)); story.append(Spacer(1, 6))
-    t_datos = [[Paragraph("<b><font color='white'>Fecha</font></b>", n_st), Paragraph("<b><font color='white'>Tipo</font></b>", n_st), Paragraph("<b><font color='white'>Cuenta</font></b>", n_st), Paragraph("<b><font color='white'>Partida</font></b>", n_st), Paragraph("<b><font color='white'>Concepto / Detalle</font></b>", n_st), Paragraph("<b><font color='white'>Forma Pago</font></b>", n_st), Paragraph("<b><font color='white'>Importe</font></b>", n_st)]]
-    for _, f in df.sort_values(by="id", ascending=True).iterrows():
-        v = _liquidado_fila(f); v_str = f"-{fmt_eur(v)}" if f.get('Tipo') == 'Gasto' else f"{fmt_eur(v)}"
-        t_datos.append([Paragraph(_fecha_es(f.get('Fecha')), n_st), Paragraph(str(f.get('Tipo')), n_st), Paragraph(str(f.get('Cuenta')), n_st), Paragraph(str(f.get('Partida'))[:26], n_st), Paragraph(str(f.get('Concepto'))[:45] + _nota_falta(f), n_st), Paragraph(str(f.get('Forma Pago')), n_st), Paragraph(v_str, n_st)])
-    tm = RLTable(t_datos, colWidths=(75, 45, 45, 120, 250, 115, 70)); tm.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('PADDING', (0,0), (-1,-1), 4), ('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')])); story.append(tm); story.append(Spacer(1, 35))
-    tf = RLTable([[Paragraph("<b>___________________________</b><br/>Vº Bº El Hermano Mayor", ParagraphStyle('F1', alignment=1, fontSize=9)), Paragraph("<b>___________________________</b><br/>El Mayordomo", ParagraphStyle('F2', alignment=1, fontSize=9)), Paragraph("<b>___________________________</b><br/>El Secretario", ParagraphStyle('F3', alignment=1, fontSize=9))]], colWidths=(240, 240, 240)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
-    doc.build(story, onFirstPage=marca_agua_horizontal, onLaterPages=marca_agua_horizontal); buf.seek(0); return buf
-def generar_pdf_presupuesto(df, tipo_comp):
+    e = _estilos_prof('Cie'); est = e['est']
+    n_st, der, der_b = e['normal'], e['der'], e['der_b']
+    buf = io.BytesIO()
+    doc = _doc_prof(buf, _landscape(A4), f"Acta de cierre {anio}")
+    ancho = _landscape(A4)[0] - 96
+    story = []
+    _cabecera_doc(story, e, f"Acta de cierre de ejercicio {anio}",
+                  f"Documento emitido el {_ahora().strftime('%d/%m/%Y %H:%M')} · "
+                  f"Saldo final traspasado al nuevo curso", ancho_rombo=420)
+    _liq = _serie_liquidado(df)
+    if df is None or df.empty:
+        t_ing = t_gas = ing_c = ing_b = gas_c = gas_b = 0.0
+    else:
+        t_ing = _liq[df['Tipo'] == 'Ingreso'].sum(); t_gas = _liq[df['Tipo'] == 'Gasto'].sum()
+        ing_c = _liq[(df['Cuenta']=='Caja') & (df['Tipo']=='Ingreso')].sum()
+        ing_b = _liq[(df['Cuenta']=='Banco') & (df['Tipo']=='Ingreso')].sum()
+        gas_c = _liq[(df['Cuenta']=='Caja') & (df['Tipo']=='Gasto')].sum()
+        gas_b = _liq[(df['Cuenta']=='Banco') & (df['Tipo']=='Gasto')].sum()
+    story.append(_tarjetas_resumen(e, [
+        ("INGRESOS DEL EJERCICIO", fmt_eur(t_ing), "Solo lo cobrado", _VERDE_PDF, False),
+        ("GASTOS DEL EJERCICIO", fmt_eur(t_gas), "Solo lo pagado", _BURDEOS, False),
+        ("SALDO FINAL AL CIERRE", fmt_eur(c_fin + b_fin),
+         f"Caja {fmt_eur(c_fin)} · Banco {fmt_eur(b_fin)}", _BURDEOS, True)], ancho))
+    story.append(Spacer(1, 18))
+    story.append(Paragraph("Resumen de tesorería", e['seccion']))
+    story.append(Spacer(1, 10))
+    tot_st = est('CieTot', parent=n_st, fontName='Helvetica-Bold', textColor=colors.white)
+    tot_der = est('CieTotD', parent=der_b, textColor=colors.white)
+    res = [[Paragraph("CONCEPTO DE TESORERÍA", e['cab']),
+            Paragraph("CAJA FÍSICA", e['cab_d']),
+            Paragraph("CUENTA BANCARIA", e['cab_d']),
+            Paragraph("TOTAL HERMANDAD", e['cab_d'])],
+           [Paragraph("Saldo inicial de apertura", n_st),
+            Paragraph(fmt_eur(c_ini), der), Paragraph(fmt_eur(b_ini), der),
+            Paragraph(fmt_eur(c_ini + b_ini), der_b)],
+           [Paragraph("Total ingresos del ejercicio", n_st),
+            Paragraph(f"+{fmt_eur(ing_c)}", der), Paragraph(f"+{fmt_eur(ing_b)}", der),
+            Paragraph(f"+{fmt_eur(t_ing)}", der_b)],
+           [Paragraph("Total gastos del ejercicio", n_st),
+            Paragraph(f"-{fmt_eur(gas_c)}", der), Paragraph(f"-{fmt_eur(gas_b)}", der),
+            Paragraph(f"-{fmt_eur(t_gas)}", der_b)],
+           [Paragraph("<b>SALDO FINAL AL CIERRE (TRASPASADO A NUEVO CURSO)</b>", tot_st),
+            Paragraph(f"<b>{fmt_eur(c_fin)}</b>", tot_der),
+            Paragraph(f"<b>{fmt_eur(b_fin)}</b>", tot_der),
+            Paragraph(f"<b>{fmt_eur(c_fin + b_fin)}</b>", tot_der)]]
+    story.append(_tabla_limpia(res, (366, 120, 130, 130), filas_total=(4,)))
+    story.append(Spacer(1, 22))
+    story.append(Paragraph("Detalle completo de movimientos del ejercicio cerrado",
+                           e['seccion']))
+    story.append(Spacer(1, 10))
+    datos = [[Paragraph("FECHA", e['cab']), Paragraph("TIPO", e['cab']),
+              Paragraph("CUENTA", e['cab']), Paragraph("PARTIDA", e['cab']),
+              Paragraph("CONCEPTO / DETALLE", e['cab']),
+              Paragraph("FORMA DE PAGO", e['cab']),
+              Paragraph("IMPORTE", e['cab_d'])]]
+    if df is not None and not df.empty:
+        for _, f in df.sort_values(by="id", ascending=True).iterrows():
+            v = _liquidado_fila(f); es_gasto = f.get('Tipo') == 'Gasto'
+            v_str = f"-{fmt_eur(v)}" if es_gasto else f"{fmt_eur(v)}"
+            color = _BURDEOS if es_gasto else _VERDE_PDF
+            datos.append([Paragraph(_fecha_es(f.get('Fecha')), n_st),
+                          Paragraph(str(f.get('Tipo')), n_st),
+                          Paragraph(str(f.get('Cuenta')), n_st),
+                          Paragraph(str(f.get('Partida'))[:34], n_st),
+                          Paragraph(str(f.get('Concepto'))[:80] + _nota_falta(f), n_st),
+                          Paragraph(str(f.get('Forma Pago')), n_st),
+                          Paragraph(v_str, est('CieImp', parent=der, textColor=color))])
+    story.append(_tabla_limpia(datos, (72, 52, 52, 150, 250, 90, 80)))
+    story.append(Spacer(1, 40))
+    story.append(_firmas_prof(e, ["Vº Bº El Hermano Mayor", "El Mayordomo",
+                                  "El Secretario"], ancho))
+    doc.build(story, onFirstPage=_marco_profesional,
+              onLaterPages=_marco_profesional, canvasmaker=_CanvasNumerado)
+    buf.seek(0); return buf
+
+def generar_pdf_presupuesto(df, tipo_comp, formato_profesional=True):
+    """Estado comparativo presupuestado vs ejecutado (ingresos o
+    gastos), acabado profesional y fondo blanco imprimible."""
+    from reportlab.lib.pagesizes import A4
     df = _df_seguro(df); tipo_comp = _esc(tipo_comp)
-    buf = io.BytesIO(); doc = SimpleDocTemplate(buf, pagesize=letter, rightMargin=40, leftMargin=40, topMargin=35, bottomMargin=35); story = list(); styles = getSampleStyleSheet(); burdeos = colors.HexColor("#800020")
-    t_st = ParagraphStyle('T', parent=styles['Heading1'], fontSize=15, leading=18, alignment=1, textColor=burdeos); s_st = ParagraphStyle('S', parent=styles['Normal'], fontSize=9, leading=12, alignment=1, textColor=colors.gray); n_st = ParagraphStyle('N', parent=styles['Normal'], fontSize=9, leading=12)
-    if os.path.exists("escudo.png"):
-        try: img = RLImage("escudo.png", width=65, height=65); img.hAlign = 'CENTER'; story.append(img); story.append(Spacer(1, 6))
-        except: pass
-    story.append(Paragraph("<b>HERMANDAD DE NUESTRA SEÑORA DE LOS DESAMPARADOS</b>", t_st))
-    story.append(Paragraph(f"Estado Comparativo Presupuestado vs Ejecutado ({tipo_comp}s)", ParagraphStyle('SubP', alignment=1, fontSize=11, textColor=burdeos)))
-    story.append(Paragraph(f"Documento emitido el: {_ahora().strftime('%d/%m/%Y %H:%M')}", s_st)); story.append(Spacer(1, 18))
-    t_datos = [[Paragraph("<b><font color='white'>Partida / Concepto</font></b>", n_st), Paragraph("<b><font color='white'>Presupuestado</font></b>", n_st), Paragraph("<b><font color='white'>Ejecutado</font></b>", n_st), Paragraph("<b><font color='white'>Diferencia</font></b>", n_st)]]
-    for idx, f in df.iterrows():
-        es_tot = (idx == len(df) - 1)
-        p_txt = f"<b>{f.get('Partida')}</b>" if es_tot else str(f.get('Partida'))
-        pr_txt = f"<b>{fmt_eur(f.get('Presupuestado (€)'))}</b>" if es_tot else f"{fmt_eur(f.get('Presupuestado (€)'))}"
-        ej_txt = f"<b>{fmt_eur(f.get('Ejecutado (€)'))}</b>" if es_tot else f"{fmt_eur(f.get('Ejecutado (€)'))}"
-        df_txt = f"<b>{fmt_eur(f.get('Diferencia (€)'))}</b>" if es_tot else f"{fmt_eur(f.get('Diferencia (€)'))}"
-        t_datos.append([Paragraph(p_txt, n_st), Paragraph(pr_txt, n_st), Paragraph(ej_txt, n_st), Paragraph(df_txt, n_st)])
-    t = RLTable(t_datos, colWidths=(230, 100, 100, 100)); t.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), burdeos), ('PADDING', (0,0), (-1,-1), 6), ('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('LINEABOVE', (0,-1), (-1,-1), 1.5, burdeos)])); story.append(t); story.append(Spacer(1, 45))
-    tf = RLTable([[Paragraph("<b>___________________________</b><br/>Vº Bº El Hermano Mayor", ParagraphStyle('F1', alignment=1, fontSize=9)), Paragraph("<b>___________________________</b><br/>El Mayordomo", ParagraphStyle('F2', alignment=1, fontSize=9))]], colWidths=(265, 265)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
-    doc.build(story, onFirstPage=marca_agua_vertical, onLaterPages=marca_agua_vertical); buf.seek(0); return buf
+    e = _estilos_prof('Pto'); est = e['est']
+    n_st, der, der_b = e['normal'], e['der'], e['der_b']
+    buf = io.BytesIO()
+    doc = _doc_prof(buf, A4, f"Presupuestos {tipo_comp}s")
+    ancho = A4[0] - 96
+    story = []
+    _cabecera_doc(story, e, f"Estado comparativo de {str(tipo_comp).lower()}s",
+                  f"Presupuestado frente a ejecutado · Documento emitido el "
+                  f"{_ahora().strftime('%d/%m/%Y %H:%M')}")
+    tot_p = tot_e = tot_d = 0.0
+    if df is not None and not df.empty:
+        ultima = df.iloc[-1]
+        tot_p = float(ultima.get('Presupuestado (€)') or 0)
+        tot_e = float(ultima.get('Ejecutado (€)') or 0)
+        tot_d = float(ultima.get('Diferencia (€)') or 0)
+    color = _VERDE_PDF if str(tipo_comp).lower().startswith('ingreso') else _BURDEOS
+    story.append(_tarjetas_resumen(e, [
+        ("PRESUPUESTADO", fmt_eur(tot_p), f"Total de {str(tipo_comp).lower()}s",
+         _GRIS_PDF, False),
+        ("EJECUTADO", fmt_eur(tot_e), "Solo lo liquidado", color, False),
+        ("DIFERENCIA", fmt_eur(tot_d), "Según el criterio de la tabla",
+         _BURDEOS, True)], ancho))
+    story.append(Spacer(1, 18))
+    datos = [[Paragraph("PARTIDA / CONCEPTO", e['cab']),
+              Paragraph("PRESUPUESTADO", e['cab_d']),
+              Paragraph("EJECUTADO", e['cab_d']),
+              Paragraph("DIFERENCIA", e['cab_d'])]]
+    filas_total, filas_grupo = [], []
+    if df is not None and not df.empty:
+        filas = list(df.iterrows())
+        for pos, (_idx, f) in enumerate(filas):
+            es_tot = (pos == len(filas) - 1)
+            partida = str(f.get('Partida') or '')
+            codigo = partida.split(' - ')[0].strip()
+            es_grupo = (not es_tot) and len(codigo) == 2 and codigo.isalpha()
+            if es_tot:
+                filas_total.append(len(datos))
+                p_st = est('PtoTot', parent=n_st, fontName='Helvetica-Bold',
+                           textColor=colors.white)
+                num_st = est('PtoTotD', parent=der_b, textColor=colors.white)
+                texto = f"<b>{partida.upper()}</b>"
+            elif es_grupo:
+                filas_grupo.append(len(datos))
+                p_st = est('PtoGrp', parent=n_st, fontName='Helvetica-Bold',
+                           textColor=_BURDEOS)
+                num_st = est('PtoGrpD', parent=der_b, textColor=_BURDEOS)
+                texto = f"<b>{partida}</b>"
+            else:
+                p_st = est('PtoDet', parent=n_st, leftIndent=12)
+                num_st = der
+                texto = partida
+            datos.append([Paragraph(texto, p_st),
+                          Paragraph(fmt_eur(f.get('Presupuestado (€)')), num_st),
+                          Paragraph(fmt_eur(f.get('Ejecutado (€)')), num_st),
+                          Paragraph(fmt_eur(f.get('Diferencia (€)')), num_st)])
+    story.append(_tabla_limpia(datos, (219, 94, 86, 80),
+                               filas_total=filas_total, filas_grupo=filas_grupo))
+    story.append(Spacer(1, 40))
+    story.append(_firmas_prof(e, ["Vº Bº El Hermano Mayor", "El Mayordomo"], ancho))
+    doc.build(story, onFirstPage=_marco_profesional,
+              onLaterPages=_marco_profesional, canvasmaker=_CanvasNumerado)
+    buf.seek(0); return buf
+
 
 def generar_pdf_presupuesto_global(df_ing, df_gas, formato_profesional=True):
     """Estado comparativo presupuestario global para el Cabildo General.

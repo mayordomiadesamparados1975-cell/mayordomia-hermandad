@@ -29,6 +29,8 @@ if not (_funcion_al_dia(_generadores_pdf, "importe_en_letras")
         and _funcion_al_dia(_generadores_pdf, "generar_informe_arzobispado", "solo_tablas")
         and _funcion_al_dia(_generadores_pdf, "generar_informe_cabildo_anual")
         and _funcion_al_dia(_generadores_pdf, "generar_pdf_presupuesto_global",
+                            "formato_profesional")
+        and _funcion_al_dia(_generadores_pdf, "generar_pdf_resumen",
                             "formato_profesional")):
     _importlib.reload(_generadores_pdf)
     globals().update({k: v for k, v in vars(_generadores_pdf).items()
