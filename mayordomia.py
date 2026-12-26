@@ -488,6 +488,65 @@ def desglose_parcial(importe_total, importe_liquidado):
         return None
     return total, liquidado, round(total - liquidado, 2)
 
+def calculo_cierre_taskilla(fondo, contado, tarjeta, gastos):
+    """Arqueo Taskilla descontando el fondo de cambio.
+
+    El fondo ya esta en caja (es dinero de la hermandad de antes): no
+    entra ni sale, no genera asiento y se queda para el proximo jueves.
+    Venta en efectivo = contado - fondo + gastos de caja.
+    Devuelve dict con cifras redondeadas y error ('' si cuadra)."""
+    try:
+        fondo = round(float(fondo), 2)
+        contado = round(float(contado), 2)
+        tarjeta = round(float(tarjeta), 2)
+        gastos = round(float(gastos), 2)
+    except Exception:
+        return {"error": "Revisa las cantidades: deben ser numeros. No se ha guardado nada."}
+    if min(fondo, contado, tarjeta, gastos) < 0:
+        return {"error": "Las cantidades no pueden ser negativas. No se ha guardado nada."}
+    venta_efectivo = round(contado - fondo + gastos, 2)
+    if venta_efectivo < 0:
+        falta = round(-venta_efectivo, 2)
+        return {"fondo": fondo, "contado": contado, "tarjeta": tarjeta,
+                "gastos": gastos, "venta_efectivo": venta_efectivo,
+                "venta_total": round(venta_efectivo + tarjeta, 2),
+                "falta_fondo": falta,
+                "error": f"No cuadra: faltan {fmt_eur(falta)} para completar el fondo de cambio. Revisa el efectivo contado y los gastos de caja. No se ha guardado nada."}
+    if venta_efectivo == 0 and tarjeta == 0 and gastos == 0:
+        return {"fondo": fondo, "contado": contado, "tarjeta": tarjeta,
+                "gastos": gastos, "venta_efectivo": 0.0, "venta_total": 0.0,
+                "falta_fondo": 0.0,
+                "error": "Introduce al menos la venta en efectivo, la tarjeta/Bizum o los gastos de caja. No se ha guardado nada."}
+    return {"fondo": fondo, "contado": contado, "tarjeta": tarjeta,
+            "gastos": gastos, "venta_efectivo": venta_efectivo,
+            "venta_total": round(venta_efectivo + tarjeta, 2),
+            "falta_fondo": 0.0, "error": ""}
+
+def fondo_taskilla_recordado():
+    """Fondo de cambio recordado (config_sistema); 90 € de partida."""
+    try:
+        valor = round(float(str(_CONFIG_SISTEMA.get("fondo_taskilla", "90")).replace(",", ".")), 2)
+        return valor if valor >= 0 else 90.0
+    except Exception:
+        return 90.0
+
+def mostrar_calculo_cierre_taskilla(calculo):
+    """La noche de un vistazo, antes de guardar (movil y ordenador)."""
+    if calculo.get("error"):
+        st.error("⚠️ " + calculo["error"])
+        return
+    st.markdown(
+        f"**Venta en efectivo:** {fmt_eur(calculo['contado'])} contado "
+        f"− {fmt_eur(calculo['fondo'])} de fondo + {fmt_eur(calculo['gastos'])} "
+        f"de gastos = **{fmt_eur(calculo['venta_efectivo'])}**  \n"
+        f"**Tarjeta / Bizum:** {fmt_eur(calculo['tarjeta'])}  \n"
+        f"**Venta total de la noche:** **{fmt_eur(calculo['venta_total'])}**")
+    st.success(
+        f"✅ Cuadra: en caja quedan {fmt_eur(calculo['contado'])} "
+        f"({fmt_eur(calculo['fondo'])} de fondo para el proximo jueves, sin asiento, "
+        f"+ {fmt_eur(round(calculo['venta_efectivo'] - calculo['gastos'], 2))} de la noche). "
+        "El fondo ni entra ni sale de la hermandad: ya estaba en caja.")
+
 def fmt_cantidad(valor):
     try:
         v = float(valor)
@@ -2846,20 +2905,38 @@ if modo_movil and st.session_state.get("apartado_activo") == "registrar":
                 aviso_ok(mensaje_asiento_guardado(_id_ultimo_asiento(conn), m_importe, m_concepto, m_cuenta, m_pago, _fecha_es(_fecha_m[:10]), pendiente=(_pen_m if m_es_parcial else 0))); st.rerun()
     st.markdown("---")
     with st.expander("🍻 Cierre rápido de La Taskilla Sixtina", expanded=False):
-        _tm_acto = st.text_input("Acto / fecha del cierre:", value="Taskilla Sixtina", key="tm_acto")
-        _tm_ef = st.number_input("Efectivo contado en caja (€):", min_value=0.0, step=1.0, format="%.2f", key="tm_ef")
-        _tm_tpv = st.number_input("Cobros tarjeta / Bizum (€):", min_value=0.0, step=1.0, format="%.2f", key="tm_tpv")
-        _tm_gas = st.number_input("Gastos pagados de caja (€):", min_value=0.0, step=1.0, format="%.2f", key="tm_gas")
+        _tmv = st.session_state.get("form_taskilla_movil_version", 0)
+        st.caption("Cuenta todo el efectivo junto, incluido el fondo de cambio: la app lo descuenta sola. El fondo ya está en caja, ni entra ni sale, y no genera asiento.")
+        _tm_acto = st.text_input("Acto / fecha del cierre:", value="Taskilla Sixtina", key=f"tm_acto_{_tmv}")
+        _tm_fondo = st.number_input("Fondo de cambio al abrir (€) (se recuerda):", min_value=0.0, value=fondo_taskilla_recordado(), step=1.0, format="%.2f", key=f"tm_fondo_{_tmv}")
+        _tm_ef = st.number_input("Efectivo contado en caja al cerrar (€) (incluido el fondo):", min_value=0.0, step=1.0, format="%.2f", key=f"tm_ef_{_tmv}")
+        _tm_tpv = st.number_input("Cobros tarjeta / Bizum (€):", min_value=0.0, step=1.0, format="%.2f", key=f"tm_tpv_{_tmv}")
+        _tm_gas = st.number_input("Gastos pagados de caja (€):", min_value=0.0, step=1.0, format="%.2f", key=f"tm_gas_{_tmv}")
+        _tm_calculo = calculo_cierre_taskilla(_tm_fondo, _tm_ef, _tm_tpv, _tm_gas)
+        mostrar_calculo_cierre_taskilla(_tm_calculo)
         if st.button("✅ ASENTAR CIERRE TASKILLA", use_container_width=True, disabled=es_solo_lectura, key="taskilla_movil"):
-            _conn = conectar_bd(); _cur = _conn.cursor(); _fecha = ahora_madrid().strftime("%Y-%m-%d %H:%M")
-            if _tm_ef > 0:
-                _cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Ingreso', 'Caja', 'IH2 - Otros ingresos de actividades económicas', '', '', ?, 'Efectivo', ?, '', 0, 0)", (_fecha, f"Cierre Taskilla {_tm_acto}", _tm_ef))
-            if _tm_tpv > 0:
-                _cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Ingreso', 'Banco', 'IH2 - Otros ingresos de actividades económicas', '', '', ?, 'Tarjeta / TPV', ?, '', 0, 0)", (_fecha, f"Cierre Taskilla {_tm_acto} (tarjeta/Bizum)", _tm_tpv))
-            if _tm_gas > 0:
-                _cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Gasto', 'Caja', 'QH9 - Otros suministros y conservación', '', '', ?, 'Efectivo', ?, '', 0, 0)", (_fecha, f"Gastos Taskilla {_tm_acto}", _tm_gas))
-            _conn.commit(); _conn.sync(); registrar_auditoria(quien_opera, "CIERRE TASKILLA MÓVIL", f"{_tm_acto}: efectivo {_tm_ef:.2f} €, tarjeta {_tm_tpv:.2f} €, gastos {_tm_gas:.2f} €")
-            datos_actualizados(); aviso_ok("✅ Cierre de La Taskilla asentado."); st.rerun()
+            if _tm_calculo.get("error"):
+                st.error("⚠️ " + _tm_calculo["error"])
+            else:
+                _conn = conectar_bd(); _cur = _conn.cursor(); _fecha = ahora_madrid().strftime("%Y-%m-%d %H:%M")
+                _obs_tm = (f"Arqueo Taskilla: fondo de cambio {fmt_eur(_tm_calculo['fondo'])} ya en caja (sin asiento, queda para el próximo jueves), "
+                           f"efectivo contado {fmt_eur(_tm_calculo['contado'])}, gastos de caja {fmt_eur(_tm_calculo['gastos'])}; "
+                           f"venta en efectivo {fmt_eur(_tm_calculo['venta_efectivo'])}, tarjeta/Bizum {fmt_eur(_tm_calculo['tarjeta'])}, "
+                           f"venta total {fmt_eur(_tm_calculo['venta_total'])}.")
+                if _tm_calculo["venta_efectivo"] > 0:
+                    _cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente, importe_liquidado) VALUES (?, 'Ingreso', 'Caja', 'IH2 - Otros ingresos de actividades económicas', '', '', ?, ?, 'Efectivo', ?, '', 0, 0, ?)", (_fecha, f"Cierre Taskilla {_tm_acto} (venta en efectivo)", _obs_tm, _tm_calculo["venta_efectivo"], _tm_calculo["venta_efectivo"]))
+                if _tm_calculo["tarjeta"] > 0:
+                    _cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente, importe_liquidado) VALUES (?, 'Ingreso', 'Banco', 'IH2 - Otros ingresos de actividades económicas', '', '', ?, ?, 'Tarjeta / TPV', ?, '', 0, 0, ?)", (_fecha, f"Cierre Taskilla {_tm_acto} (tarjeta/Bizum)", _obs_tm, _tm_calculo["tarjeta"], _tm_calculo["tarjeta"]))
+                if _tm_calculo["gastos"] > 0:
+                    _cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente, importe_liquidado) VALUES (?, 'Gasto', 'Caja', 'QH9 - Otros suministros y conservación', '', '', ?, ?, 'Efectivo', ?, '', 0, 0, ?)", (_fecha, f"Gastos Taskilla {_tm_acto}", _obs_tm, _tm_calculo["gastos"], _tm_calculo["gastos"]))
+                _conn.commit(); _conn.sync()
+                try:
+                    ejecutar_turso_http("INSERT OR REPLACE INTO config_sistema (clave, valor) VALUES ('fondo_taskilla', ?)", (f"{_tm_calculo['fondo']:.2f}",))
+                except Exception:
+                    pass
+                registrar_auditoria(quien_opera, "CIERRE TASKILLA MÓVIL", f"{_tm_acto}: fondo {_tm_calculo['fondo']:.2f} € sin asiento, contado {_tm_calculo['contado']:.2f} €, venta efectivo {_tm_calculo['venta_efectivo']:.2f} €, tarjeta {_tm_calculo['tarjeta']:.2f} €, gastos {_tm_calculo['gastos']:.2f} €, venta total {_tm_calculo['venta_total']:.2f} €")
+                st.session_state["form_taskilla_movil_version"] = _tmv + 1
+                datos_actualizados(); aviso_ok(f"✅ Cierre de La Taskilla asentado: venta total {fmt_eur(_tm_calculo['venta_total'])}. El fondo de {fmt_eur(_tm_calculo['fondo'])} queda en caja para el próximo jueves, sin asiento."); st.rerun()
     st.markdown("##### 🕒 Últimos 5 movimientos")
     if df_global.empty:
         estado_vacio_movimientos()
@@ -3132,33 +3209,34 @@ if apartado_activo == "registrar":
     st.markdown("---")
     with st.expander("🍻 Cierre Rápido de Ambigú 'Taskilla Sixtina' (Asiento Automático del Día)", expanded=False):
         _tkv = st.session_state.get("form_taskilla_version", 0)
-        st.caption("Introduce los totales del cuadro inferior de tu hoja de arqueo de la Taskilla Sixtina para asentarlos automáticamente en un clic.")
+        st.caption("Cuenta todo el efectivo junto, incluido el fondo de cambio: la app lo descuenta sola. El fondo ya está en caja, ni entra ni sale de la hermandad, no genera asiento y se queda para el próximo jueves.")
         ct1, ct2 = st.columns(2)
         with ct1:
             tsk_acto = st.text_input("Acto / Día de apertura:", placeholder="Ej: Cabildo General / Ensayo Costaleros", key=f"tsk_acto_{_tkv}")
-            tsk_efectivo = st.number_input("Total cobrado en EFECTIVO (€):", min_value=0.0, step=5.0, format="%.2f", key=f"tsk_efec_{_tkv}")
-            tsk_tarjeta = st.number_input("Total cobrado por TARJETA / TPV (€):", min_value=0.0, step=5.0, format="%.2f", key=f"tsk_tarj_{_tkv}")
+            tsk_fondo = st.number_input("Fondo de cambio al abrir (€) (se recuerda):", min_value=0.0, value=fondo_taskilla_recordado(), step=1.0, format="%.2f", key=f"tsk_fondo_{_tkv}")
+            tsk_contado = st.number_input("Efectivo contado en caja al cerrar (€) (incluido el fondo):", min_value=0.0, step=5.0, format="%.2f", key=f"tsk_contado_{_tkv}")
+            tsk_tarjeta = st.number_input("Total cobrado por TARJETA / TPV / Bizum (€):", min_value=0.0, step=5.0, format="%.2f", key=f"tsk_tarj_{_tkv}")
         with ct2:
             p_ing_disp = obtener_partidas_una_vez("Ingreso")
-            idx_tsk_i = next((i for i, p in enumerate(p_ing_disp) if p.startswith("IH2") or p.startswith("EH3")), 0)
+            idx_tsk_i = next((i for i, p in enumerate(p_ing_disp) if p.startswith("IH2")), 0)
             tsk_part_ing = st.selectbox("Partida oficial para Ingresos Ambigú:", p_ing_disp, index=idx_tsk_i, key=f"tsk_pi_{_tkv}")
             tsk_gastos = st.number_input("Gastos menores pagados de caja (€) (Hielo, pan...):", min_value=0.0, step=1.0, format="%.2f", key=f"tsk_gas_{_tkv}")
             p_gas_disp = obtener_partidas_una_vez("Gasto")
-            idx_tsk_g = next((i for i, p in enumerate(p_gas_disp) if p.startswith("LH1") or p.startswith("SH")), 0)
+            idx_tsk_g = next((i for i, p in enumerate(p_gas_disp) if p.startswith("QH9")), 0)
             tsk_part_gas = st.selectbox("Partida oficial para Gastos Menores:", p_gas_disp, index=idx_tsk_g, key=f"tsk_pg_{_tkv}")
-            
+
+        tsk_calculo = calculo_cierre_taskilla(tsk_fondo, tsk_contado, tsk_tarjeta, tsk_gastos)
+        mostrar_calculo_cierre_taskilla(tsk_calculo)
         tsk_foto = st.file_uploader("📸 Adjuntar foto de la Hoja de Arqueo rellena (Opcional):", type=["png", "jpg", "jpeg", "pdf"], key=f"tsk_foto_{_tkv}", disabled=es_solo_lectura)
-        
+
         bloqueo_tsk = comprobar_bloqueo_una_vez(quien_opera)
         if bloqueo_tsk:
             st.warning(bloqueo_tsk)
             st.button("🔒 GUARDADO DESACTIVADO TEMPORALMENTE", disabled=True, use_container_width=True, key="tsk_lock")
         else:
             if st.button("✅ ASENTAR CIERRE DE TASKILLA SIXTINA AHORA", use_container_width=True, disabled=es_solo_lectura, key="btn_save_tsk"):
-                if min(float(tsk_efectivo), float(tsk_tarjeta), float(tsk_gastos)) < 0:
-                    st.error("Los importes no pueden ser negativos. No se ha guardado nada.")
-                elif tsk_efectivo == 0 and tsk_tarjeta == 0 and tsk_gastos == 0:
-                    st.error("Introduce al menos un importe en Efectivo, Tarjeta o Gastos menores.")
+                if tsk_calculo.get("error"):
+                    st.error("⚠️ " + tsk_calculo["error"])
                 else:
                     registrar_presencia_usuario(quien_opera, "Cierre Taskilla Sixtina")
                     f_ahora = ahora_madrid().strftime("%Y-%m-%d %H:%M")
@@ -3167,20 +3245,26 @@ if apartado_activo == "registrar":
                     if tsk_foto is not None:
                         n_arc = nombre_archivo_seguro(tsk_foto.name)
                         guardar_archivo_nube(n_arc, tsk_foto.getbuffer())
-                    
+                    obs_tsk = (f"Arqueo Taskilla: fondo de cambio {fmt_eur(tsk_calculo['fondo'])} ya en caja (sin asiento, queda para el próximo jueves), "
+                               f"efectivo contado {fmt_eur(tsk_calculo['contado'])}, gastos de caja {fmt_eur(tsk_calculo['gastos'])}; "
+                               f"venta en efectivo {fmt_eur(tsk_calculo['venta_efectivo'])}, tarjeta/Bizum {fmt_eur(tsk_calculo['tarjeta'])}, "
+                               f"venta total {fmt_eur(tsk_calculo['venta_total'])}.")
                     conn = conectar_bd(); cur = conn.cursor()
-                    if tsk_efectivo > 0:
-                        cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Ingreso', 'Caja', ?, 'Ambigú Taskilla Sixtina', '', ?, 'Efectivo', ?, ?, 0, 0)", (f_ahora, tsk_part_ing, f"Recaudación Efectivo Taskilla Sixtina ({desc_acto})", tsk_efectivo, n_arc))
-                    if tsk_tarjeta > 0:
-                        cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Ingreso', 'Banco', ?, 'Ambigú Taskilla Sixtina', '', ?, 'Tarjeta / TPV Físico', ?, ?, 0, 0)", (f_ahora, tsk_part_ing, f"Recaudación Tarjeta/TPV Taskilla Sixtina ({desc_acto})", tsk_tarjeta, n_arc))
-                    if tsk_gastos > 0:
-                        cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, forma_pago, importe, comprobante, eliminado, pendiente) VALUES (?, 'Gasto', 'Caja', ?, 'Ambigú Taskilla Sixtina', '', ?, 'Efectivo', ?, ?, 0, 0)", (f_ahora, tsk_part_gas, f"Gastos menores barra Taskilla Sixtina ({desc_acto})", tsk_gastos, n_arc))
-                    
+                    if tsk_calculo["venta_efectivo"] > 0:
+                        cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente, importe_liquidado) VALUES (?, 'Ingreso', 'Caja', ?, 'Ambigú Taskilla Sixtina', '', ?, ?, 'Efectivo', ?, ?, 0, 0, ?)", (f_ahora, tsk_part_ing, f"Recaudación Efectivo Taskilla Sixtina ({desc_acto})", obs_tsk, tsk_calculo["venta_efectivo"], n_arc, tsk_calculo["venta_efectivo"]))
+                    if tsk_calculo["tarjeta"] > 0:
+                        cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente, importe_liquidado) VALUES (?, 'Ingreso', 'Banco', ?, 'Ambigú Taskilla Sixtina', '', ?, ?, 'Tarjeta / TPV Físico', ?, ?, 0, 0, ?)", (f_ahora, tsk_part_ing, f"Recaudación Tarjeta/TPV Taskilla Sixtina ({desc_acto})", obs_tsk, tsk_calculo["tarjeta"], n_arc, tsk_calculo["tarjeta"]))
+                    if tsk_calculo["gastos"] > 0:
+                        cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente, importe_liquidado) VALUES (?, 'Gasto', 'Caja', ?, 'Ambigú Taskilla Sixtina', '', ?, ?, 'Efectivo', ?, ?, 0, 0, ?)", (f_ahora, tsk_part_gas, f"Gastos menores barra Taskilla Sixtina ({desc_acto})", obs_tsk, tsk_calculo["gastos"], n_arc, tsk_calculo["gastos"]))
                     conn.commit(); conn.sync()
-                    registrar_auditoria(quien_opera, "CIERRE TASKILLA", f"Arqueo {desc_acto} (Efec: {float(tsk_efectivo):.2f} €, Tarj: {float(tsk_tarjeta):.2f} €, Gas: {float(tsk_gastos):.2f} €)")
+                    try:
+                        ejecutar_turso_http("INSERT OR REPLACE INTO config_sistema (clave, valor) VALUES ('fondo_taskilla', ?)", (f"{tsk_calculo['fondo']:.2f}",))
+                    except Exception:
+                        pass
+                    registrar_auditoria(quien_opera, "CIERRE TASKILLA", f"Arqueo {desc_acto} (Fondo {tsk_calculo['fondo']:.2f} € sin asiento, Contado {tsk_calculo['contado']:.2f} €, Venta efectivo {tsk_calculo['venta_efectivo']:.2f} €, Tarj {tsk_calculo['tarjeta']:.2f} €, Gas {tsk_calculo['gastos']:.2f} €, Venta total {tsk_calculo['venta_total']:.2f} €)")
                     st.session_state["form_taskilla_version"] = _tkv + 1
                     datos_actualizados()
-                    aviso_ok("✅ Cierre de La Taskilla Sixtina asentado en caja y banco."); st.rerun()
+                    aviso_ok(f"✅ Cierre de La Taskilla Sixtina asentado: venta total {fmt_eur(tsk_calculo['venta_total'])}. El fondo de {fmt_eur(tsk_calculo['fondo'])} queda en caja para el próximo jueves, sin asiento."); st.rerun()
 
     with st.expander("🏦 Importar Remesa de Cuotas desde Excel del Banco (.xlsx / .xls)", expanded=False):
         st.caption("Sube el archivo Excel exportado por tu banco para registrar automáticamente cada hermano junto con su cuota abonada en la cuenta Banco.")
