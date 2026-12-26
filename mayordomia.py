@@ -1771,10 +1771,11 @@ _APARTADOS_INICIO = [
     ("configuracion", "Configuración", "Copias y datos", ":material/settings:"),
 ]
 
-def _ir_a_apartado(clave, salir_movil=False):
+def _ir_a_apartado(clave):
+    # Navegar entre apartados NUNCA apaga la vista movil (26/12/2026,
+    # Pablo: al pulsar una pestana se le desactivaba y no podia llegar
+    # al apunte rapido). Solo se apaga si el toca el interruptor.
     st.session_state["apartado_activo"] = clave
-    if salir_movil:
-        st.session_state["modo_movil_toggle"] = False
 
 def titulo_inicio():
     st.markdown(
@@ -1795,9 +1796,10 @@ def dibujar_tarjetas_inicio(es_movil):
                 key=f"inicio_card_{_clave}",
                 use_container_width=True,
                 on_click=_ir_a_apartado,
-                # En movil, Registrar abre el apunte rapido; el resto
-                # sale de la vista simplificada a su apartado completo.
-                args=(_clave, bool(es_movil and _clave != "registrar")),
+                # En movil, Registrar abre el apunte rapido y el resto
+                # abre su apartado completo SIN apagar la vista movil:
+                # desde alli el boton de apunte rapido sigue a mano.
+                args=(_clave,),
             )
 
 if "autenticado" not in st.session_state:
@@ -2453,7 +2455,14 @@ mostrar_aviso_ok()
 # 2. DETECTOR DE MÓVIL (Fuerza la vista simplificada de forma automática)
 _ua = st.context.headers.get("User-Agent", "").lower() if hasattr(st, "context") else ""
 _es_movil = any(k in _ua for k in ("android", "iphone", "ipad", "mobile"))
-modo_movil = st.toggle("📱 Activar Vista Móvil Simplificada (Registro Rápido)", value=_es_movil, key="modo_movil_toggle")
+# La vista movil es una preferencia de la sesion: nace encendida si el
+# aparato es un movil y se mantiene al navegar entre Inicio y los
+# apartados. Solo cambia cuando Pablo toca este interruptor.
+if "modo_movil_toggle" not in st.session_state:
+    st.session_state["modo_movil_toggle"] = _es_movil
+modo_movil = st.toggle("📱 Activar Vista Móvil Simplificada (Registro Rápido)", key="modo_movil_toggle")
+if modo_movil:
+    st.caption("📱 Vista móvil activada: se mantiene aunque cambies de apartado. El apunte rápido está en Registrar; apaga el interruptor solo si quieres el formulario completo.")
 
 # 3. Si es móvil, se muestra la vista móvil simplificada y se detiene aquí la carga
 _n_pendientes = (int((df_global["Falta (€)"] > 0).sum()) if not df_global.empty else 0) + len(_restos_sin_apunte)
@@ -2465,8 +2474,15 @@ if modo_movil and st.session_state.get("apartado_activo") == "inicio":
     dibujar_tarjetas_inicio(es_movil=True)
     pie_pagina()
     st.stop()
-if modo_movil:
-    st.button("⌂ Inicio", key="btn_inicio_movil", on_click=_ir_a_apartado, args=("inicio",))
+# El apunte rapido es la pantalla de Registrar en vista movil. Los
+# demas apartados se ven completos sin apagar la vista movil.
+if modo_movil and st.session_state.get("apartado_activo") == "registrar":
+    _nav_m1, _nav_m2 = st.columns(2)
+    _nav_m1.button("⌂ Inicio", key="btn_inicio_movil", use_container_width=True, on_click=_ir_a_apartado, args=("inicio",))
+    _nav_m2.button("🔍 Libro Diario", key="btn_movil_libro", use_container_width=True, on_click=_ir_a_apartado, args=("libro",))
+    _nav_m3, _nav_m4 = st.columns(2)
+    _nav_m3.button("📊 Presupuestos", key="btn_movil_presupuestos", use_container_width=True, on_click=_ir_a_apartado, args=("presupuestos",))
+    _nav_m4.button("⚙️ Configuración", key="btn_movil_configuracion", use_container_width=True, on_click=_ir_a_apartado, args=("configuracion",))
     st.markdown(_tarjetas_saldos_html(s_caja, s_banco, _pend_cobro, _pend_pago, mostrar=True), unsafe_allow_html=True)
     _df_pend_movil = df_global[df_global["Falta (€)"] > 0] if not df_global.empty else df_global.iloc[0:0]
     if not _df_pend_movil.empty or _restos_sin_apunte:
@@ -2717,6 +2733,8 @@ for _fila_ap in _filas_ap:
             args=(_clave_ap,),
         )
 apartado_activo = st.session_state["apartado_activo"]
+if modo_movil:
+    st.button("⚡ Apunte rápido", key="btn_apunte_rapido_movil", use_container_width=True, on_click=_ir_a_apartado, args=("registrar",))
 st.markdown("---")
 
 if apartado_activo == "registrar":
