@@ -1461,6 +1461,36 @@ div[class*="st-key-apartado_btn_"][class*="_activo"] button [data-testid="stIcon
 .chip-liquidado { background: #DCFCE7; color: #166534; }
 .importe-ingreso { color: #1E7A46; }
 .importe-gasto { color: #800020; }
+/* Ideas 2 y 3 ultimas ideas (26/12/2026): buscador protagonista en el
+   Libro Diario e importes alineados como en un banco (columna a la
+   derecha, digitos tabulares para que los centimos queden en columna). */
+.importe-asiento {
+    text-align: right; margin: 0; white-space: nowrap;
+    font-size: 22px; font-weight: 800; line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1; }
+.importe-desglose {
+    text-align: right; color: #4B5563; font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1; }
+.ultimo-movil {
+    display: flex; justify-content: space-between; align-items: baseline;
+    gap: 12px; }
+.ultimo-movil .importe-asiento { font-size: 19px; flex: none; }
+div[class*="st-key-f_texto"] div[data-baseweb="input"] {
+    border: 2px solid #800020; border-radius: 14px;
+    background: #FFFFFF; min-height: 58px;
+    box-shadow: 0 3px 10px rgba(74, 0, 19, 0.10); }
+div[class*="st-key-f_texto"] input {
+    font-size: 18px !important; min-height: 54px; color: #2B2B2B; }
+div[class*="st-key-f_texto"] [data-testid="stIconMaterial"] {
+    color: #800020; font-size: 30px !important; }
+div[class*="st-key-btn_filtros_diario"] button {
+    background: #F7E8EC !important; color: #800020 !important;
+    border: 1px solid #E3C4CC !important; border-radius: 12px;
+    min-height: 58px; font-size: 16px; box-shadow: none; }
+div[class*="st-key-btn_filtros_diario"] button:hover {
+    background: #F1D6DD !important; color: #5C0017 !important; }
 /* Cabecera burdeos oscuro con línea dorada */
 div[class*="st-key-cabecera_hermandad"] {
     background: linear-gradient(135deg, #5C0017, #4A0013);
@@ -1959,8 +1989,9 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
             cb.markdown(f"**{html.escape(str(r_con))}**{txt_prov}{txt_fac}<br/><small style='color:gray;'>{html.escape(_fecha_hora_es(r_fec))} | {html.escape(str(r_pag))} ({html.escape(str(r_cue))})</small>{_txt_etiqueta}{txt_p}{txt_obs}{txt_fechas}", unsafe_allow_html=True)
             _clase_importe = "importe-ingreso" if _es_ingreso else "importe-gasto"
             _signo_importe = "+" if _es_ingreso else "−"
-            _desglose_txt = f"<br/><small style='color:#4b5563;'>{'cobrado' if _es_ingreso else 'pagado'} {fmt_eur(r_liq)} · falta {fmt_eur(r_falta)}</small>" if r_falta > 0 else ""
-            cc.markdown(f"<h4 class='{_clase_importe}' style='margin:0;'>{_signo_importe}{fmt_eur(abs(r_imp))}</h4>{_desglose_txt}", unsafe_allow_html=True)
+            _desglose_txt = f"<div class='importe-desglose'>{'cobrado' if _es_ingreso else 'pagado'} {fmt_eur(r_liq)} · falta {fmt_eur(r_falta)}</div>" if r_falta > 0 else ""
+            # Idea 3: importe en columna a la derecha, digitos tabulares.
+            cc.markdown(f"<div class='importe-asiento {_clase_importe}'>{_signo_importe}{fmt_eur(abs(r_imp))}</div>{_desglose_txt}", unsafe_allow_html=True)
             
             _clave_edicion = f"{prefijo}:{r_id}"
             _editando_este = st.session_state.get("asiento_en_edicion") == _clave_edicion
@@ -2365,7 +2396,9 @@ if modo_movil:
             _clase_m = "etiqueta-ingreso" if _es_ing_m else "etiqueta-gasto"
             _clase_imp_m = "importe-ingreso" if _es_ing_m else "importe-gasto"
             _signo_m = "+" if _es_ing_m else "−"
-            st.markdown(f"<span class='{_clase_imp_m}'><b>{_signo_m}{fmt_eur(abs(float(r_m.get('Importe (€)') or 0)))}</b></span> — {html.escape(str(r_m.get('Concepto')))}<br/><span class='etiqueta-asiento {_clase_m}'>{'Ingreso' if _es_ing_m else 'Gasto'} · {html.escape(str(r_m.get('Partida')))}</span>{_chip_m}<br/><small style='color:gray;'>{html.escape(_fecha_hora_es(r_m.get('Fecha')))} | {html.escape(str(r_m.get('Cuenta')))}</small>", unsafe_allow_html=True)
+            # Idea 3 tambien en movil: concepto a la izquierda e importe
+            # alineado a la derecha con digitos tabulares.
+            st.markdown(f"<div class='ultimo-movil'><span><b>{html.escape(str(r_m.get('Concepto')))}</b></span><span class='importe-asiento {_clase_imp_m}'>{_signo_m}{fmt_eur(abs(float(r_m.get('Importe (€)') or 0)))}</span></div><span class='etiqueta-asiento {_clase_m}'>{'Ingreso' if _es_ing_m else 'Gasto'} · {html.escape(str(r_m.get('Partida')))}</span>{_chip_m}<br/><small style='color:gray;'>{html.escape(_fecha_hora_es(r_m.get('Fecha')))} | {html.escape(str(r_m.get('Cuenta')))}</small>", unsafe_allow_html=True)
     pie_pagina()
     st.stop()
 
@@ -2818,32 +2851,63 @@ if apartado_activo == "libro":
             if not _df_pendientes.empty:
                 dibujar_tabla_movimientos(_df_pendientes, prefijo="pendientes")
             dibujar_restos_sin_apunte(_restos_sin_apunte, prefijo="diario")
-    f_texto = st.text_input("🔎 Buscar apunte:", placeholder="Ej: cerveza, cuota, factura, nombre...", key="f_texto")
-    with st.expander("⚙️ Filtros avanzados", expanded=False):
-        cf1, cf2, cf3 = st.columns(3)
-        with cf1: f_cuenta = st.selectbox("Cuenta:", ["Todas", "Caja", "Banco"], key="f_cuenta"); f_tipo = st.selectbox("Tipo:", ["Todos", "Ingreso", "Gasto"], key="f_tipo")
-        with cf2: f_pago = st.selectbox("Forma Pago:", ["Todas", "Efectivo", "Tarjeta / TPV Físico", "Domiciliación Bancaria", "Transferencia Bancaria", "Cargo / Comisión Bancaria"], key="f_pago")
-        with cf3:
-            try: r_fechas = st.date_input("Rango Fechas:", value=(date.today().replace(month=1, day=1), date.today()), key="f_fechas", format="DD/MM/YYYY")
-            except: r_fechas = date.today()
-        col_f1, col_f2 = st.columns(2)
-        with col_f1:
-            partidas_disponibles = sorted(list(df_global['Partida'].dropna().unique())) if not df_global.empty else []
-            f_partidas = st.multiselect("Filtrar por Partidas / Conceptos específicos (vacío = todas):", partidas_disponibles, default=[], key="f_partidas")
-        with col_f2:
-            proveedores_disp = sorted([p for p in df_global['Proveedor'].dropna().unique() if str(p).strip() != ""]) if not df_global.empty else []
-            f_proveedor = st.selectbox("Filtrar por Proveedor / Hermano:", ["Todos"] + proveedores_disp, key="f_proveedor")
-        agrupar_conceptos = st.checkbox("📊 Agrupar informe por Conceptos / Partidas (con subtotales en PDF y hoja resumen en Excel)", value=False, key="f_agrupar")
-        def _restablecer_filtros():
-            st.session_state["f_texto"] = ""
-            st.session_state["f_cuenta"] = "Todas"
-            st.session_state["f_tipo"] = "Todos"
-            st.session_state["f_pago"] = "Todas"
-            st.session_state["f_fechas"] = (date.today().replace(month=1, day=1), date.today())
-            st.session_state["f_partidas"] = []
-            st.session_state["f_proveedor"] = "Todos"
-            st.session_state["f_agrupar"] = False
-        st.button("↩️ RESTABLECER FILTROS", on_click=_restablecer_filtros, use_container_width=True)
+    # Idea 2 ultimas ideas (26/12/2026): buscador protagonista con lupa
+    # grande y Filtros como pastilla a la derecha en ordenador y como
+    # boton a todo el ancho debajo en movil (segun maqueta). El panel de
+    # filtros se abre a todo el ancho para que no quede estrecho, con los
+    # mismos filtros de siempre.
+    def _buscador_diario():
+        try:
+            return st.text_input("Buscar en el Libro Diario", placeholder="Buscar por concepto, partida o importe…", key="f_texto", label_visibility="collapsed", icon=":material/search:")
+        except TypeError:
+            return st.text_input("🔍 Buscar en el Libro Diario", placeholder="Buscar por concepto, partida o importe…", key="f_texto", label_visibility="collapsed")
+    def _alternar_filtros_diario():
+        st.session_state["ver_filtros_diario"] = not st.session_state.get("ver_filtros_diario", False)
+    if _es_movil:
+        f_texto = _buscador_diario()
+        st.button("⚙️ Filtros y fechas", key="btn_filtros_diario", use_container_width=True, on_click=_alternar_filtros_diario)
+    else:
+        _col_buscar, _col_filtros = st.columns((4.2, 1))
+        with _col_buscar:
+            f_texto = _buscador_diario()
+        with _col_filtros:
+            st.button("⚙️ Filtros", key="btn_filtros_diario", use_container_width=True, on_click=_alternar_filtros_diario)
+    # Valores vigentes aunque el panel este cerrado (los widgets del
+    # panel usan las mismas claves y los actualizan al abrirlo).
+    f_cuenta = st.session_state.get("f_cuenta", "Todas")
+    f_tipo = st.session_state.get("f_tipo", "Todos")
+    f_pago = st.session_state.get("f_pago", "Todas")
+    r_fechas = st.session_state.get("f_fechas", (date.today().replace(month=1, day=1), date.today()))
+    f_partidas = st.session_state.get("f_partidas", [])
+    f_proveedor = st.session_state.get("f_proveedor", "Todos")
+    agrupar_conceptos = st.session_state.get("f_agrupar", False)
+    if st.session_state.get("ver_filtros_diario", False):
+        with st.container(border=True):
+            st.markdown("**⚙️ Filtros y fechas**")
+            cf1, cf2, cf3 = st.columns(3)
+            with cf1: f_cuenta = st.selectbox("Cuenta:", ["Todas", "Caja", "Banco"], key="f_cuenta"); f_tipo = st.selectbox("Tipo:", ["Todos", "Ingreso", "Gasto"], key="f_tipo")
+            with cf2: f_pago = st.selectbox("Forma Pago:", ["Todas", "Efectivo", "Tarjeta / TPV Físico", "Domiciliación Bancaria", "Transferencia Bancaria", "Cargo / Comisión Bancaria"], key="f_pago")
+            with cf3:
+                try: r_fechas = st.date_input("Rango Fechas:", value=(date.today().replace(month=1, day=1), date.today()), key="f_fechas", format="DD/MM/YYYY")
+                except: r_fechas = date.today()
+            col_f1, col_f2 = st.columns(2)
+            with col_f1:
+                partidas_disponibles = sorted(list(df_global['Partida'].dropna().unique())) if not df_global.empty else []
+                f_partidas = st.multiselect("Filtrar por Partidas / Conceptos específicos (vacío = todas):", partidas_disponibles, default=[], key="f_partidas")
+            with col_f2:
+                proveedores_disp = sorted([p for p in df_global['Proveedor'].dropna().unique() if str(p).strip() != ""]) if not df_global.empty else []
+                f_proveedor = st.selectbox("Filtrar por Proveedor / Hermano:", ["Todos"] + proveedores_disp, key="f_proveedor")
+            agrupar_conceptos = st.checkbox("📊 Agrupar informe por Conceptos / Partidas (con subtotales en PDF y hoja resumen en Excel)", value=False, key="f_agrupar")
+            def _restablecer_filtros():
+                st.session_state["f_texto"] = ""
+                st.session_state["f_cuenta"] = "Todas"
+                st.session_state["f_tipo"] = "Todos"
+                st.session_state["f_pago"] = "Todas"
+                st.session_state["f_fechas"] = (date.today().replace(month=1, day=1), date.today())
+                st.session_state["f_partidas"] = []
+                st.session_state["f_proveedor"] = "Todos"
+                st.session_state["f_agrupar"] = False
+            st.button("↩️ RESTABLECER FILTROS", on_click=_restablecer_filtros, use_container_width=True)
 
     df_f = df_global.copy()
     if f_cuenta != "Todas": df_f = df_f.loc[df_f['Cuenta'] == f_cuenta]
@@ -2851,7 +2915,20 @@ if apartado_activo == "libro":
     if f_pago != "Todas": df_f = df_f.loc[df_f['Forma Pago'] == f_pago]
     if f_partidas: df_f = df_f.loc[df_f['Partida'].isin(f_partidas)]
     if f_proveedor != "Todos": df_f = df_f.loc[df_f['Proveedor'] == f_proveedor]
-    if f_texto: df_f = df_f.loc[df_f['Concepto'].str.contains(f_texto, case=False) | df_f['Partida'].str.contains(f_texto, case=False) | df_f['Proveedor'].str.contains(f_texto, case=False) | df_f['Nº Factura'].str.contains(f_texto, case=False) | df_f['Observaciones'].str.contains(f_texto, case=False)]
+    if f_texto:
+        # Buscador protagonista: concepto, partida, proveedor, factura,
+        # observaciones y tambien importe (como dice su texto de ayuda),
+        # aceptando 115, 115,00, 1.000 o 1000.
+        _busca = str(f_texto).strip()
+        _busca_imp = _busca.replace("€", "").replace(" ", "").replace(".", "").replace(",", ".")
+        _imp_txt = df_f['Importe (€)'].apply(lambda v: f"{abs(float(v or 0)):.2f}")
+        _coincide = (df_f['Concepto'].astype(str).str.contains(_busca, case=False, regex=False)
+                     | df_f['Partida'].astype(str).str.contains(_busca, case=False, regex=False)
+                     | df_f['Proveedor'].astype(str).str.contains(_busca, case=False, regex=False)
+                     | df_f['Nº Factura'].astype(str).str.contains(_busca, case=False, regex=False)
+                     | df_f['Observaciones'].astype(str).str.contains(_busca, case=False, regex=False)
+                     | _imp_txt.str.contains(_busca_imp, regex=False))
+        df_f = df_f.loc[_coincide]
     if isinstance(r_fechas, tuple) and len(r_fechas) == 2:
         f_ini_d, f_fin_d = r_fechas
         df_f = df_f.loc[(df_f['Fecha'] >= f_ini_d.strftime("%Y-%m-%d")) & (df_f['Fecha'] <= (f_fin_d.strftime("%Y-%m-%d") + " 23:59"))]
