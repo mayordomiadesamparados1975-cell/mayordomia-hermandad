@@ -1355,6 +1355,24 @@ for _tipo_p in ("Ingreso", "Gasto"):
 def obtener_partidas_una_vez(tipo):
     return list(_PARTIDAS_POR_TIPO.get(tipo, []))
 
+# Menos toques (26/12/2026): Registrar recuerda la última cuenta, forma de
+# pago y partida usadas en la sesión (la partida, por tipo, para que siempre
+# sea válida). Solo vive en la sesión: no se guarda en la base de datos.
+def _ultimo_registro():
+    _u = st.session_state.get("ultimo_registro") or {}
+    return _u if isinstance(_u, dict) else {}
+
+def _recordar_registro(tipo, cuenta, forma_pago, partida):
+    _u = _ultimo_registro()
+    _partidas = dict(_u.get("partidas") or {})
+    _partidas[tipo] = partida
+    st.session_state["ultimo_registro"] = {
+        "cuenta": cuenta, "forma_pago": forma_pago, "partidas": _partidas,
+    }
+
+def _indice_recordado(opciones, valor):
+    return opciones.index(valor) if valor in opciones else 0
+
 try:
     _df_config_toda = leer_tabla_turso("SELECT clave, valor FROM config_sistema")
 except Exception:
@@ -1547,13 +1565,28 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
     por_pagina = 10
     total_paginas = max(1, (total_regs + por_pagina - 1) // por_pagina)
     
+    # Menos toques (26/12/2026): Anterior/Siguiente con un toque, sin
+    # teclear el número de página. La página se recuerda en la sesión y se
+    # ajusta si los filtros dejan menos páginas de las que había.
+    _clave_pagina = f"pagina_{prefijo}"
+    pagina_actual = int(st.session_state.get(_clave_pagina, 1) or 1)
+    pagina_actual = min(max(pagina_actual, 1), total_paginas)
+    st.session_state[_clave_pagina] = pagina_actual
     if total_paginas > 1:
-        col_pag1, col_pag2 = st.columns((1.5, 3))
-        pagina_actual = col_pag1.number_input(f"Página (1 a {total_paginas}):", min_value=1, max_value=total_paginas, value=1, step=1, key=f"pag_{prefijo}")
-        col_pag2.caption(f"Mostrando bloques de {por_pagina} apuntes para máxima fluidez (Total filtrados: {total_regs}).")
-    else:
-        pagina_actual = 1
-        
+        def _ir_a_pagina(delta, _clave=_clave_pagina, _total=total_paginas):
+            st.session_state[_clave] = min(max(int(st.session_state.get(_clave, 1) or 1) + delta, 1), _total)
+        col_ant, col_pag, col_sig = st.columns((1, 2, 1))
+        with col_ant:
+            st.button("⬅️ Anterior", key=f"pag_ant_{prefijo}", use_container_width=True,
+                      disabled=pagina_actual <= 1, on_click=_ir_a_pagina, args=(-1,))
+        with col_pag:
+            _desde = (pagina_actual - 1) * por_pagina + 1
+            _hasta = min(pagina_actual * por_pagina, total_regs)
+            st.markdown(f"<div style='text-align:center; padding-top:8px;'><b>Página {pagina_actual} de {total_paginas}</b> · asientos {_desde}–{_hasta} de {total_regs}</div>", unsafe_allow_html=True)
+        with col_sig:
+            st.button("Siguiente ➡️", key=f"pag_sig_{prefijo}", use_container_width=True,
+                      disabled=pagina_actual >= total_paginas, on_click=_ir_a_pagina, args=(1,))
+
     inicio = (pagina_actual - 1) * por_pagina
     fin = inicio + por_pagina
     df_pagina = df_f.iloc[inicio:fin]
@@ -1905,10 +1938,16 @@ if modo_movil:
             dibujar_restos_sin_apunte(_restos_sin_apunte, prefijo="movil")
     st.markdown("---")
     st.markdown("#### ⚡ Apunte Rápido desde Móvil")
+    _rec_m = _ultimo_registro()
     m_tipo = st.radio("Operación:", ["Gasto", "Ingreso"], horizontal=True, key="m_tipo")
-    m_cuenta = st.radio("Cuenta:", ["Caja", "Banco"], horizontal=True, key="m_cuenta")
-    m_partida = st.selectbox("Concepto / Partida:", obtener_partidas_una_vez(m_tipo), key="m_part")
-    m_pago = st.selectbox("Forma de Pago:", ["Efectivo", "Tarjeta / TPV Físico"] if m_cuenta == "Caja" else ["Transferencia Bancaria", "Domiciliación Bancaria", "Cargo / Comisión Bancaria"], key="m_pago")
+    _m_cuentas = ["Caja", "Banco"]
+    m_cuenta = st.radio("Cuenta:", _m_cuentas, index=_indice_recordado(_m_cuentas, _rec_m.get("cuenta")), horizontal=True, key="m_cuenta")
+    _m_partidas = obtener_partidas_una_vez(m_tipo)
+    m_partida = st.selectbox("Concepto / Partida:", _m_partidas, index=_indice_recordado(_m_partidas, (_rec_m.get("partidas") or {}).get(m_tipo)), key="m_part")
+    _m_formas = ["Efectivo", "Tarjeta / TPV Físico"] if m_cuenta == "Caja" else ["Transferencia Bancaria", "Domiciliación Bancaria", "Cargo / Comisión Bancaria"]
+    m_pago = st.selectbox("Forma de Pago:", _m_formas, index=_indice_recordado(_m_formas, _rec_m.get("forma_pago")), key="m_pago")
+    if _rec_m and m_cuenta == _rec_m.get("cuenta") and m_pago == _rec_m.get("forma_pago") and m_partida == (_rec_m.get("partidas") or {}).get(m_tipo):
+        st.caption("↩️ Cuenta, forma de pago y partida recordadas de tu último apunte: solo te falta el detalle y el importe.")
     m_proveedor = st.text_input("Proveedor / Hermano (Opcional):", placeholder="Ej: Cerería Bellido / Manuel García", key="m_prov")
     m_factura = st.text_input("Nº Ticket / Factura (Opcional):", placeholder="Ej: F-2026/104", key="m_fac")
     m_concepto = st.text_input("Detalle (¿Qué o quién?):", placeholder="Ej: Compra de cera / Limosna", key="m_con")
@@ -1970,6 +2009,7 @@ if modo_movil:
                     cur.execute("INSERT INTO contabilidad (fecha, tipo, origen_destino, partida, proveedor, num_factura, concepto, observaciones, forma_pago, importe, comprobante, eliminado, pendiente, importe_liquidado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)", (_fecha_m, m_tipo, m_cuenta, m_partida, m_proveedor.strip(), m_factura.strip(), m_concepto.strip(), _obs_base_m.strip(), m_pago, m_importe, n_arc, round(float(m_importe), 2)))
                     registrar_auditoria(quien_opera, "NUEVO ASIENTO MÓVIL", f"{m_tipo} de {float(m_importe):.2f} € en {m_cuenta} ({m_partida} - {m_concepto.strip()[:40]})")
                 conn.commit(); conn.sync()
+                _recordar_registro(m_tipo, m_cuenta, m_pago, m_partida)
                 for _k in ("m_prov", "m_fac", "m_con", "m_obs", "m_imp", "m_liquidado", "m_parcial", "m_detalle", "m_cantidad", "m_precio", "m_foto"):
                     st.session_state.pop(_k, None)
                 datos_actualizados()
@@ -2126,12 +2166,18 @@ if apartado_activo == "registrar":
     st.markdown("#### 📝 Registrar Movimiento")
     _fv = st.session_state.get("form_registro_version", 0)
 
+    _rec = _ultimo_registro()
     c_r1, c_r2 = st.columns(2)
     with c_r1:
         tipo = st.radio("Tipo de Apunte:", ["Ingreso", "Gasto"], horizontal=True, key=f"reg_tipo_{_fv}")
-        cuenta = st.radio("Destino / Origen del dinero:", ["Caja", "Banco"], horizontal=True, key=f"reg_cuenta_{_fv}")
-        forma_pago = st.selectbox("Forma o Canal de Pago:", ["Efectivo", "Tarjeta / TPV Físico"] if cuenta == "Caja" else ["Tarjeta / TPV", "Transferencia Bancaria", "Domiciliación Bancaria", "Cargo / Comisión Bancaria"], key=f"reg_pago_{_fv}")
-        partida = st.selectbox("Concepto General o Partida:", obtener_partidas_una_vez(tipo), key=f"reg_partida_{_fv}")
+        _cuentas = ["Caja", "Banco"]
+        cuenta = st.radio("Destino / Origen del dinero:", _cuentas, index=_indice_recordado(_cuentas, _rec.get("cuenta")), horizontal=True, key=f"reg_cuenta_{_fv}")
+        _formas = ["Efectivo", "Tarjeta / TPV Físico"] if cuenta == "Caja" else ["Tarjeta / TPV", "Transferencia Bancaria", "Domiciliación Bancaria", "Cargo / Comisión Bancaria"]
+        forma_pago = st.selectbox("Forma o Canal de Pago:", _formas, index=_indice_recordado(_formas, _rec.get("forma_pago")), key=f"reg_pago_{_fv}")
+        _partidas_tipo = obtener_partidas_una_vez(tipo)
+        partida = st.selectbox("Concepto General o Partida:", _partidas_tipo, index=_indice_recordado(_partidas_tipo, (_rec.get("partidas") or {}).get(tipo)), key=f"reg_partida_{_fv}")
+        if _rec and cuenta == _rec.get("cuenta") and forma_pago == _rec.get("forma_pago") and partida == (_rec.get("partidas") or {}).get(tipo):
+            st.caption("↩️ Cuenta, forma de pago y partida recordadas de tu último apunte: solo te falta el detalle y el importe.")
     with c_r2:
         if not df_global.empty:
             s_provs = df_global['Proveedor'].dropna().str.strip()
@@ -2227,6 +2273,7 @@ if apartado_activo == "registrar":
                     conn.commit(); conn.sync()
                     registrar_auditoria(quien_opera, "NUEVO ASIENTO", f"{tipo} de {float(importe):.2f} € en {cuenta} ({partida} - {concepto[:40]})")
                     _mensaje_ok = "✅ Asiento grabado correctamente."
+                _recordar_registro(tipo, cuenta, forma_pago, partida)
                 st.session_state["form_registro_version"] = _fv + 1
                 datos_actualizados()
                 aviso_ok(_mensaje_ok); st.rerun()
@@ -2509,16 +2556,18 @@ if apartado_activo == "libro":
         _es_frac_sin_liq = df_f.apply(es_fraccionado_sin_liquidar, axis=1)
         df_listado = df_f.loc[~_es_frac_sin_liq]
         _n_frac_ocultos = int(_es_frac_sin_liq.sum())
-        _titulo_listado = f"📋 Desplegar / Ocultar Listado de Movimientos ({len(df_listado)} apuntes)"
+        # Menos toques (26/12/2026): el listado sale ya abierto, sin tener
+        # que desplegarlo. Sigue paginado de 10 en 10 para no ralentizar.
+        _titulo_listado = f"📋 Listado de Movimientos ({len(df_listado)} apuntes)"
         if _n_frac_ocultos:
             _titulo_listado += f" · {_n_frac_ocultos} fraccionado{'s' if _n_frac_ocultos != 1 else ''} sin liquidar en Pendientes"
-        with st.expander(_titulo_listado, expanded=False):
-            if _n_frac_ocultos:
-                st.caption("Los fraccionados sin liquidar no salen en este listado para no duplicarlos: están arriba, en «⏳ Pendientes de pago/cobro», donde se les añaden los pagos. Cuando queden liquidados del todo aparecerán aquí. Los totales de arriba y el Excel/PDF no cambian: siguen contando lo ya pagado/cobrado de esos asientos.")
-            if df_listado.empty:
-                st.caption("No hay movimientos liquidados que coincidan con los filtros seleccionados.")
-            else:
-                dibujar_tabla_movimientos(df_listado)
+        st.markdown(f"#### {_titulo_listado}")
+        if _n_frac_ocultos:
+            st.caption("Los fraccionados sin liquidar no salen en este listado para no duplicarlos: están arriba, en «⏳ Pendientes de pago/cobro», donde se les añaden los pagos. Cuando queden liquidados del todo aparecerán aquí. Los totales de arriba y el Excel/PDF no cambian: siguen contando lo ya pagado/cobrado de esos asientos.")
+        if df_listado.empty:
+            st.caption("No hay movimientos liquidados que coincidan con los filtros seleccionados.")
+        else:
+            dibujar_tabla_movimientos(df_listado)
 
     else:
         st.info("No hay movimientos que coincidan con los filtros seleccionados.")
