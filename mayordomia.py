@@ -2160,6 +2160,99 @@ div[data-testid="stDataFrame"], div[data-testid="stTable"] {
     div[data-testid="stMultiSelect"] div[data-baseweb="select"] > div,
     div[data-testid="stDateInput"] div[data-baseweb="input"] { min-height: 54px; }
 }
+/* Ultimo pulido botones y mensajes (26/12/2026, maqueta aprobada por
+   Pablo): principal burdeos solido, secundario blanco con borde
+   burdeos, descargar blanco con borde dorado, peligro rojo suave
+   (nunca burdeos, mismas confirmaciones) y mensajes en tarjeta
+   blanca con franja lateral. Solo se viste el control de serie:
+   no cambia comportamiento, contabilidad ni velocidad. Punto de
+   vuelta si en el movil algo se comporta raro: commit 847395d. */
+/* Secundarios (cancelar, volver, preparar, editar, anterior...):
+   blanco con borde burdeos */
+.stButton > button[kind="secondary"],
+button[data-testid="stBaseButton-secondary"] {
+    background: #FFFFFF; color: #800020;
+    border: 1.5px solid #800020; border-radius: 12px;
+    box-shadow: 0 2px 6px rgba(74, 0, 19, 0.08); }
+.stButton > button[kind="secondary"]:hover,
+button[data-testid="stBaseButton-secondary"]:hover {
+    background: #F7E8EC; color: #5C0017; border-color: #5C0017; }
+.stButton > button[kind="secondary"]:active,
+button[data-testid="stBaseButton-secondary"]:active {
+    background: #F1D6DD; color: #5C0017; }
+/* Principales (guardar, registrar, cerrar Taskilla, confirmar):
+   burdeos solido con texto blanco */
+.stButton > button[kind="primary"],
+button[data-testid="stBaseButton-primary"] {
+    background: linear-gradient(180deg, #8A0023, #800020) !important;
+    color: #FFFFFF !important; border: 1.5px solid #800020 !important;
+    border-radius: 12px;
+    box-shadow: 0 3px 10px rgba(74, 0, 19, 0.28); }
+.stButton > button[kind="primary"]:hover,
+button[data-testid="stBaseButton-primary"]:hover {
+    background: linear-gradient(180deg, #6E001B, #5C0017) !important;
+    color: #FFFFFF !important; border-color: #5C0017 !important; }
+.stButton > button:disabled, .stDownloadButton > button:disabled {
+    background: #EDE6E0 !important; border-color: #D8CFC8 !important;
+    color: #9A8B82 !important; box-shadow: none !important; }
+/* Descargar: blanco con borde dorado, distinto de «Preparar» */
+.stDownloadButton > button {
+    background: #FFFFFF !important; color: #800020 !important;
+    border: 2px solid #C9A227 !important; border-radius: 12px;
+    box-shadow: 0 2px 8px rgba(201, 162, 39, 0.30); }
+.stDownloadButton > button:hover {
+    background: #FDF6E3 !important; color: #5C0017 !important;
+    border-color: #A9871F !important; }
+/* Peligro (eliminar, puesta a cero, restaurar, cierre anual):
+   rojo suave, nunca burdeos */
+div[class*="st-key-btn_peligro_"] button,
+div[class*="st-key-btn_reset_pruebas"] button,
+div[class*="st-key-btn_limpiar_antiguas"] button,
+div[class*="st-key-pdel_"] button,
+div[class*="_del_"] button,
+div[class*="st-key-trasp_del_"] button,
+div[class*="st-key-dl_p_"] button {
+    background: #FDECEC !important; color: #B42318 !important;
+    border: 1.5px solid #F1B8B2 !important; border-radius: 12px;
+    box-shadow: none !important; }
+div[class*="st-key-btn_peligro_"] button:hover,
+div[class*="st-key-btn_reset_pruebas"] button:hover,
+div[class*="st-key-btn_limpiar_antiguas"] button:hover,
+div[class*="st-key-pdel_"] button:hover,
+div[class*="_del_"] button:hover,
+div[class*="st-key-trasp_del_"] button:hover,
+div[class*="st-key-dl_p_"] button:hover {
+    background: #FBD9D5 !important; color: #8F1D13 !important;
+    border-color: #E58B81 !important; }
+/* Mensajes: tarjeta blanca con franja lateral y texto claro */
+div[data-testid="stAlert"] {
+    background: #FFFFFF !important; border: 1px solid #E7DDD8;
+    border-left: 7px solid #800020; border-radius: 14px;
+    box-shadow: 0 3px 10px rgba(74, 0, 19, 0.10);
+    padding: 14px 18px; color: #2B2B2B; }
+div[data-testid="stAlert"] > div { background: transparent !important; }
+div[data-testid="stAlert"]:has([data-testid="stAlertContentSuccess"]) {
+    border-left-color: #1E7A46; }
+div[data-testid="stAlert"]:has([data-testid="stAlertContentWarning"]) {
+    border-left-color: #B45309; }
+div[data-testid="stAlert"]:has([data-testid="stAlertContentError"]) {
+    border-left-color: #B42318; }
+div[data-testid="stAlert"]:has([data-testid="stAlertContentInfo"]) {
+    border-left-color: #800020; }
+div[data-testid="stAlertContentSuccess"] { color: #166534; font-weight: 600; }
+div[data-testid="stAlertContentWarning"] { color: #92400E; font-weight: 600; }
+div[data-testid="stAlertContentError"] { color: #8F1D13; font-weight: 600; }
+div[data-testid="stAlertContentInfo"] { color: #5C0017; font-weight: 600; }
+/* Aviso flotante (toast) en el mismo idioma */
+div[data-testid="stToast"] {
+    background: #FFFFFF !important; color: #166534 !important;
+    border: 1px solid #A7D8B8; border-left: 7px solid #1E7A46;
+    border-radius: 14px; box-shadow: 0 8px 24px rgba(74, 0, 19, 0.22);
+    font-weight: 700; }
+@media (max-width: 700px) {
+    .stButton > button, .stDownloadButton > button { min-height: 52px; }
+    div[data-testid="stAlert"] { padding: 13px 15px; }
+}
 </style>
 """, unsafe_allow_html=True)
 # Marca de agua del escudo burdeos, como el papel oficial (giro serio,
@@ -2281,7 +2374,7 @@ if not st.session_state.autenticado:
         cargo_sel = st.selectbox("Seleccione su Cargo en Junta:", cargos_mayordomia + cargos_consulta)
         clave = st.text_input("Contraseña de acceso:", type="password")
         st.caption("¿Olvidaste la contraseña? Contacta con Mayordomía para recuperarla.")
-        if st.button("Entrar", use_container_width=True):
+        if st.button("Entrar", use_container_width=True, type="primary"):
             pass_may = st.secrets.get("password_hermandad", "")
             pass_con = st.secrets.get("password_consulta", "")
             if cargo_sel in cargos_mayordomia and bool(pass_may) and hmac.compare_digest(clave, pass_may):
@@ -2385,7 +2478,7 @@ def mostrar_panel_respaldos(df_global):
         zip_subido = st.file_uploader("Selecciona el archivo Backup_Integral (.zip):", type=["zip"], key="up_zip_restore", disabled=es_solo_lectura)
         if zip_subido is not None:
             confirma_restore = st.text_input("Escribe RESTAURAR para confirmar que se reemplazarán los datos actuales:", key="confirma_restore")
-            if st.button("🔄 CONFIRMAR Y RESTAURAR AHORA", use_container_width=True, disabled=es_solo_lectura or confirma_restore.strip().upper() != "RESTAURAR"):
+            if st.button("🔄 CONFIRMAR Y RESTAURAR AHORA", use_container_width=True, key="btn_peligro_restaurar", disabled=es_solo_lectura or confirma_restore.strip().upper() != "RESTAURAR"):
                 try:
                     restaurar_backup_zip(zip_subido)
                     registrar_auditoria(quien_opera, "RESTAURACIÓN COPIA", "Base de datos restaurada desde copia ZIP")
@@ -2983,7 +3076,7 @@ if modo_movil and st.session_state.get("apartado_activo") == "registrar":
         st.warning(bloqueo_movil)
         st.button("🔒 GUARDADO DESACTIVADO POR CONCURRENCIA", disabled=True, use_container_width=True)
     else:
-        if st.button("✅ GUARDAR APUNTE AHORA", use_container_width=True, disabled=es_solo_lectura, key="m_btn_save"):
+        if st.button("✅ GUARDAR APUNTE AHORA", use_container_width=True, disabled=es_solo_lectura, key="m_btn_save", type="primary"):
             _m_desglose = desglose_parcial(m_importe, m_liquidado) if m_es_parcial else None
             if m_es_detalle and not total_cantidad(m_cantidad, m_precio):
                 st.error("Revisa la cantidad y el precio por unidad: deben ser mayores que cero. No se ha guardado nada.")
@@ -3031,7 +3124,7 @@ if modo_movil and st.session_state.get("apartado_activo") == "registrar":
         _tm_gas = st.number_input("Gastos pagados de caja (€):", min_value=0.0, step=1.0, format="%.2f", key=f"tm_gas_{_tmv}")
         _tm_calculo = calculo_cierre_taskilla(_tm_fondo, _tm_ef, _tm_tpv, _tm_gas)
         mostrar_calculo_cierre_taskilla(_tm_calculo)
-        if st.button("✅ ASENTAR CIERRE TASKILLA", use_container_width=True, disabled=es_solo_lectura, key="taskilla_movil"):
+        if st.button("✅ ASENTAR CIERRE TASKILLA", use_container_width=True, disabled=es_solo_lectura, key="taskilla_movil", type="primary"):
             if _tm_calculo.get("error"):
                 st.error("⚠️ " + _tm_calculo["error"])
             else:
@@ -3145,7 +3238,7 @@ def procesar_panel_remesas(archivo_excel):
     if duplicadas:
         st.warning(f"Referencias ya registradas o repetidas, se omitirán: {', '.join(duplicadas)}")
     st.caption(f"Cuotas nuevas listas para importar: {len(filas)} · Total: {fmt_eur(sum(f[3] for f in filas))}. El IBAN no se guarda en la contabilidad.")
-    if st.button("🏦 Importar cuotas pagadas de la remesa", use_container_width=True, disabled=es_solo_lectura or bool(errores) or not filas, key="btn_importar_remesa"):
+    if st.button("🏦 Importar cuotas pagadas de la remesa", use_container_width=True, disabled=es_solo_lectura or bool(errores) or not filas, key="btn_importar_remesa", type="primary"):
         if comprobar_bloqueo_una_vez(quien_opera):
             st.warning("Otro usuario está operando en este momento. Espera unos segundos.")
             return
@@ -3203,7 +3296,7 @@ for _fila_ap in _filas_ap:
         )
 apartado_activo = st.session_state["apartado_activo"]
 if modo_movil:
-    st.button("⚡ Apunte rápido", key="btn_apunte_rapido_movil", use_container_width=True, on_click=_ir_a_apartado, args=("registrar",))
+    st.button("⚡ Apunte rápido", key="btn_apunte_rapido_movil", use_container_width=True, on_click=_ir_a_apartado, args=("registrar",), type="primary")
 st.markdown("---")
 
 if apartado_activo == "registrar":
@@ -3283,7 +3376,7 @@ if apartado_activo == "registrar":
         st.warning(bloqueo_msg)
         st.button("🔒 GUARDADO DESACTIVADO TEMPORALMENTE", disabled=True, use_container_width=True)
     else:
-        if st.button("Asentar Asiento Contable", use_container_width=True, disabled=es_solo_lectura):
+        if st.button("Asentar Asiento Contable", use_container_width=True, disabled=es_solo_lectura, type="primary"):
             _desglose = desglose_parcial(importe, importe_liquidado) if es_parcial else None
             if es_detalle and not total_cantidad(cantidad_det, precio_det):
                 st.error("Revisa la cantidad y el precio por unidad: deben ser mayores que cero. No se ha guardado nada.")
@@ -3351,7 +3444,7 @@ if apartado_activo == "registrar":
             st.warning(bloqueo_tsk)
             st.button("🔒 GUARDADO DESACTIVADO TEMPORALMENTE", disabled=True, use_container_width=True, key="tsk_lock")
         else:
-            if st.button("✅ ASENTAR CIERRE DE TASKILLA SIXTINA AHORA", use_container_width=True, disabled=es_solo_lectura, key="btn_save_tsk"):
+            if st.button("✅ ASENTAR CIERRE DE TASKILLA SIXTINA AHORA", use_container_width=True, disabled=es_solo_lectura, key="btn_save_tsk", type="primary"):
                 if tsk_calculo.get("error"):
                     st.error("⚠️ " + tsk_calculo["error"])
                 else:
@@ -3412,7 +3505,7 @@ if apartado_activo == "registrar":
             st.warning(bloqueo_traspaso)
             st.button("🔒 TRASPASO DESACTIVADO TEMPORALMENTE", disabled=True, use_container_width=True)
         else:
-            if st.button("Confirmar y Registrar Traspaso Interno", use_container_width=True, disabled=es_solo_lectura):
+            if st.button("Confirmar y Registrar Traspaso Interno", use_container_width=True, disabled=es_solo_lectura, type="primary"):
               if not importe_valido(t_importe) or not t_concepto.strip():
                 st.error("El importe debe ser mayor que cero y el motivo no puede estar vacío.")
               else:
@@ -3453,7 +3546,7 @@ if apartado_activo == "registrar":
             try:
                 df_b = pd.read_excel(excel_borrador).dropna(how="all")
                 st.dataframe(fmt_tabla_eur(df_b), use_container_width=True, hide_index=True)
-                if st.button(f"🚀 Volcar {len(df_b)} apuntes del borrador a la Contabilidad", use_container_width=True, key="btn_volcar_borrador", disabled=es_solo_lectura):
+                if st.button(f"🚀 Volcar {len(df_b)} apuntes del borrador a la Contabilidad", use_container_width=True, key="btn_volcar_borrador", disabled=es_solo_lectura, type="primary"):
                     if comprobar_bloqueo_una_vez(quien_opera):
                         st.warning("Otro usuario está operando en este momento. Espera unos segundos.")
                     else:
@@ -3701,7 +3794,7 @@ if apartado_activo == "presupuestos":
         p_sel = st.selectbox("Seleccione Partida:", obtener_partidas_una_vez(p_tipo_sel), key="pres_part")
         val_actual_p = float(dict_pres.get(p_sel, 0.0))
         nuevo_pres = st.number_input("Presupuesto Asignado (€):", min_value=0.0, value=val_actual_p, step=50.0, format="%.2f")
-        if st.button("💾 Fijar Presupuesto", use_container_width=True, disabled=es_solo_lectura):
+        if st.button("💾 Fijar Presupuesto", use_container_width=True, disabled=es_solo_lectura, type="primary"):
             conn = conectar_bd(); cur = conn.cursor()
             cur.execute("INSERT OR REPLACE INTO presupuestos (partida, tipo, importe_presupuestado) VALUES (?, ?, ?)", (p_sel, p_tipo_sel, nuevo_pres))
             conn.commit(); conn.sync()
@@ -3714,7 +3807,7 @@ if apartado_activo == "presupuestos":
         anio_cierre = st.text_input("Nombre del Ejercicio a cerrar:", value=str(date.today().year))
         confirma_cierre = st.text_input("Escribe CERRAR para confirmar el cierre anual:", key="confirma_cierre_anual")
         st.caption("Antes de cerrar, descarga la copia integral desde Configuración y Respaldos y guárdala fuera de la app.")
-        if st.button("⚠️ EJECUTAR CIERRE ANUAL", use_container_width=True, disabled=es_solo_lectura or confirma_cierre.strip().upper() != "CERRAR"):
+        if st.button("⚠️ EJECUTAR CIERRE ANUAL", use_container_width=True, key="btn_peligro_cierre_anual", disabled=es_solo_lectura or confirma_cierre.strip().upper() != "CERRAR"):
             if not df_global.empty:
                 _pdf_cierre = generar_pdf_cierre(df_global, anio_cierre, caja_ini, banco_ini, s_caja, s_banco)
                 pdf_cierre_bytes = _pdf_cierre.getvalue() if hasattr(_pdf_cierre, "getvalue") else _pdf_cierre
@@ -3889,7 +3982,7 @@ if apartado_activo == "configuracion":
         st.markdown("**💰 Fondos Iniciales de Apertura**")
         caja_inf = st.number_input("Dinero inicial en Caja Física (€):", min_value=0.0, value=float(caja_ini), step=50.0, format="%.2f")
         banco_inf = st.number_input("Dinero inicial en Cuenta Bancaria (€):", min_value=0.0, value=float(banco_ini), step=50.0, format="%.2f")
-        if st.button("💾 Guardar Saldos Iniciales", use_container_width=True, disabled=es_solo_lectura):
+        if st.button("💾 Guardar Saldos Iniciales", use_container_width=True, disabled=es_solo_lectura, type="primary"):
             conn = conectar_bd(); cur = conn.cursor()
             cur.execute("UPDATE saldos_iniciales SET caja_inicio = ?, banco_inicio = ? WHERE id = 1", (caja_inf, banco_inf))
             conn.commit(); conn.sync()
@@ -3906,7 +3999,7 @@ if apartado_activo == "configuracion":
             l_par = st.text_input("Parroquia / Sede Canónica:", value=dict_leg.get("leg_par", ""))
             l_reg = st.text_input("Nº Inscripción Registro Entidades Religiosas:", value=dict_leg.get("leg_reg", ""))
             l_ley = st.selectbox("¿Acogida a Ley 49/2002 (Mecenazgo)?", ["NO", "SI"], index=1 if dict_leg.get("leg_ley") == "SI" else 0)
-            if st.button("💾 Guardar Datos Canónicos", use_container_width=True, disabled=es_solo_lectura, key="btn_sv_leg"):
+            if st.button("💾 Guardar Datos Canónicos", use_container_width=True, disabled=es_solo_lectura, key="btn_sv_leg", type="primary"):
                 conn = conectar_bd(); cur = conn.cursor()
                 for k_l, v_l in [("leg_cif", l_cif.strip()), ("leg_loc", l_loc.strip()), ("leg_par", l_par.strip()), ("leg_reg", l_reg.strip()), ("leg_ley", l_ley)]:
                     cur.execute("INSERT OR REPLACE INTO config_sistema (clave, valor) VALUES (?, ?)", (k_l, v_l))
@@ -4038,7 +4131,7 @@ if apartado_activo == "configuracion":
         grupos_palacio = sorted(GRUPOS_PALACIO[c_tipo])
         c_grupo = st.selectbox("Partida de Palacio a la que se vincula (obligatorio):", grupos_palacio, key="new_part_grupo")
         c_detalle = st.text_input("Detalle de la nueva subpartida:", placeholder="Ej: Cuota extraordinaria de hermanos")
-        if st.button("Guardar Nueva Partida", use_container_width=True,disabled=es_solo_lectura):
+        if st.button("Guardar Nueva Partida", use_container_width=True,disabled=es_solo_lectura, type="primary"):
             detalle_limpio = re.sub(r"^[A-Z]{2}[0-9]*\s*-\s*", "", c_detalle.strip())
             if not detalle_limpio:
                 st.error("Escriba el detalle de la partida y elija su grupo de Palacio.")
@@ -4076,7 +4169,7 @@ if apartado_activo == "configuracion":
                         with cp2:
                             with st.popover("✏️", use_container_width=True):
                                 nuevo_nom = st.text_input("Nuevo nombre:", value=pnom, key=f"ed_p_{pid}")
-                                if st.button("Guardar", key=f"sv_p_{pid}", use_container_width=True, disabled=es_solo_lectura):
+                                if st.button("Guardar", key=f"sv_p_{pid}", use_container_width=True, disabled=es_solo_lectura, type="primary"):
                                     if nuevo_nom.strip() and not partida_vinculada_palacio(ptipo, nuevo_nom.strip()):
                                         st.error("La partida debe mantener un código vinculado a Palacio, por ejemplo DH1 - Cuota de Hermanos.")
                                     elif nuevo_nom.strip() and nuevo_nom.strip() != pnom:
