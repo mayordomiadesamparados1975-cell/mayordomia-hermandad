@@ -1352,6 +1352,20 @@ div[class*="st-key-apartado_btn_"][class*="_activo"] button {
     color: #FFFFFF !important; border-color: #6E001B !important; }
 div[class*="st-key-apartado_btn_"][class*="_activo"] button:hover {
     background: linear-gradient(180deg, #6E001B, #5C0017) !important; color: #FFFFFF !important; }
+/* Idea 4 (26/12/2026): icono de apartado dentro de un circulito */
+div[class*="st-key-apartado_btn_"] button [data-testid="stIconMaterial"] {
+    background: #F7E8EC; color: #800020; border-radius: 50%;
+    padding: 8px; font-size: 22px !important; line-height: 1; flex: none; }
+div[class*="st-key-apartado_btn_"][class*="_activo"] button [data-testid="stIconMaterial"] {
+    background: rgba(255,255,255,0.20); color: #FFFFFF; }
+/* Idea 2 (26/12/2026): etiqueta de color en la tarjeta del asiento */
+.etiqueta-asiento {
+    display: inline-block; border-radius: 999px; padding: 3px 12px;
+    font-size: 13.5px; font-weight: 700; margin-top: 6px; }
+.etiqueta-ingreso { background: #DCF2E3; color: #1E7A46; }
+.etiqueta-gasto { background: #F7E8EC; color: #800020; }
+.importe-ingreso { color: #1E7A46; }
+.importe-gasto { color: #800020; }
 /* Cabecera burdeos oscuro con línea dorada */
 div[class*="st-key-cabecera_hermandad"] {
     background: linear-gradient(135deg, #5C0017, #4A0013);
@@ -1816,10 +1830,16 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
             txt_prov = f" <span style='color:#800020; font-weight:bold;'>[{html.escape(r_prov)}]</span>" if r_prov else ""
             txt_fac = f" <span style='color:#4b5563; font-size:11.5px; background:#f3f4f6; padding:1px 5px; border-radius:3px;'>Doc: {html.escape(r_fac)}</span>" if r_fac else ""
             txt_obs = f"<br/><small style='color:#4b5563;'>Observaciones: {html.escape(r_obs)}</small>" if r_obs else ""
-            cb.markdown(f"**{html.escape(str(r_par))}**{txt_prov}{txt_fac} - {html.escape(str(r_con))}{txt_p}{txt_obs}{txt_fechas}<br/><small style='color:gray;'>{html.escape(_fecha_hora_es(r_fec))} | {html.escape(str(r_pag))} ({html.escape(str(r_cue))})</small>", unsafe_allow_html=True)
-            c_val = "green" if r_tipo == 'Ingreso' else "red"
-            _desglose_txt = f"<br/><small style='color:#4b5563;'>{'cobrado' if r_tipo == 'Ingreso' else 'pagado'} {fmt_eur(r_liq)} · falta {fmt_eur(r_falta)}</small>" if r_falta > 0 else ""
-            cc.markdown(f"<h4 style='color:{c_val}; margin:0;'>{fmt_eur(r_imp)}</h4>{_desglose_txt}", unsafe_allow_html=True)
+            # Idea 2 (26/12/2026): pastillita verde Ingreso / burdeos
+            # Gasto con la partida, e importe en su color con signo.
+            _es_ingreso = r_tipo == 'Ingreso'
+            _clase_etiqueta = "etiqueta-ingreso" if _es_ingreso else "etiqueta-gasto"
+            _txt_etiqueta = f"<br/><span class='etiqueta-asiento {_clase_etiqueta}'>{'Ingreso' if _es_ingreso else 'Gasto'} · {html.escape(str(r_par))}</span>"
+            cb.markdown(f"**{html.escape(str(r_con))}**{txt_prov}{txt_fac}{txt_p}<br/><small style='color:gray;'>{html.escape(_fecha_hora_es(r_fec))} | {html.escape(str(r_pag))} ({html.escape(str(r_cue))})</small>{_txt_etiqueta}{txt_obs}{txt_fechas}", unsafe_allow_html=True)
+            _clase_importe = "importe-ingreso" if _es_ingreso else "importe-gasto"
+            _signo_importe = "+" if _es_ingreso else "−"
+            _desglose_txt = f"<br/><small style='color:#4b5563;'>{'cobrado' if _es_ingreso else 'pagado'} {fmt_eur(r_liq)} · falta {fmt_eur(r_falta)}</small>" if r_falta > 0 else ""
+            cc.markdown(f"<h4 class='{_clase_importe}' style='margin:0;'>{_signo_importe}{fmt_eur(abs(r_imp))}</h4>{_desglose_txt}", unsafe_allow_html=True)
             
             _clave_edicion = f"{prefijo}:{r_id}"
             _editando_este = st.session_state.get("asiento_en_edicion") == _clave_edicion
@@ -2218,10 +2238,13 @@ if modo_movil:
         estado_vacio_movimientos()
     if not df_global.empty:
         for _, r_m in df_global.head(5).iterrows():
-            col_ic = "🟢" if r_m.get('Tipo') == 'Ingreso' else "🔴"
+            _es_ing_m = r_m.get('Tipo') == 'Ingreso'
             _falta_m = float(r_m.get('Falta (€)') or 0) if 'Falta (€)' in r_m else 0.0
             _nota_m = f" · ⏳ falta {fmt_eur(_falta_m)}" if _falta_m > 0 else ""
-            st.markdown(f"{col_ic} **{fmt_eur(r_m.get('Importe (€)'))}**{_nota_m} — {html.escape(str(r_m.get('Partida')))} ({html.escape(str(r_m.get('Concepto')))}) <br/><small style='color:gray;'>{html.escape(_fecha_hora_es(r_m.get('Fecha')))} | {html.escape(str(r_m.get('Cuenta')))}</small>", unsafe_allow_html=True)
+            _clase_m = "etiqueta-ingreso" if _es_ing_m else "etiqueta-gasto"
+            _clase_imp_m = "importe-ingreso" if _es_ing_m else "importe-gasto"
+            _signo_m = "+" if _es_ing_m else "−"
+            st.markdown(f"<span class='{_clase_imp_m}'><b>{_signo_m}{fmt_eur(abs(float(r_m.get('Importe (€)') or 0)))}</b></span>{_nota_m} — {html.escape(str(r_m.get('Concepto')))}<br/><span class='etiqueta-asiento {_clase_m}'>{'Ingreso' if _es_ing_m else 'Gasto'} · {html.escape(str(r_m.get('Partida')))}</span> <br/><small style='color:gray;'>{html.escape(_fecha_hora_es(r_m.get('Fecha')))} | {html.escape(str(r_m.get('Cuenta')))}</small>", unsafe_allow_html=True)
     pie_pagina()
     st.stop()
 
@@ -2318,13 +2341,16 @@ def procesar_panel_remesas(archivo_excel):
 # Antes eran 4 pestañas y en cada recarga se preparaban las cuatro aunque
 # solo se mirara una. Ahora son 4 botones grandes y solo se ejecuta y
 # dibuja el apartado elegido; los otros tres no se cargan hasta tocarlos.
+# Idea 4 (26/12/2026): icono en circulito en cada botón de apartado,
+# con el nombre corto de la maqueta; el título de cada apartado sigue
+# con su nombre completo.
 _APARTADOS = [
-    ("registrar", "📝 Registrar Movimiento"),
-    ("libro", "🔍 Libro Diario y Filtros"),
-    ("presupuestos", "📊 Presupuestos y Cierre Anual"),
-    ("configuracion", "⚙️ Configuración y Respaldos"),
+    ("registrar", "Registrar", ":material/edit:"),
+    ("libro", "Libro Diario", ":material/search:"),
+    ("presupuestos", "Presupuestos", ":material/bar_chart:"),
+    ("configuracion", "Configuración", ":material/settings:"),
 ]
-if st.session_state.get("apartado_activo") not in {c for c, _ in _APARTADOS}:
+if st.session_state.get("apartado_activo") not in {c for c, _, _ in _APARTADOS}:
     st.session_state["apartado_activo"] = "registrar"
 
 def _cambiar_apartado(clave):
@@ -2335,10 +2361,11 @@ st.markdown("<div style='font-family:Georgia,serif;font-size:19px;font-weight:70
 _filas_ap = [_APARTADOS[:2], _APARTADOS[2:]] if _es_movil else [_APARTADOS]
 for _fila_ap in _filas_ap:
     _cols_ap = st.columns(len(_fila_ap))
-    for _col_ap, (_clave_ap, _nombre_ap) in zip(_cols_ap, _fila_ap):
+    for _col_ap, (_clave_ap, _nombre_ap, _icono_ap) in zip(_cols_ap, _fila_ap):
         _es_activo = st.session_state["apartado_activo"] == _clave_ap
         _col_ap.button(
             _nombre_ap,
+            icon=_icono_ap,
             key=f"apartado_btn_{_clave_ap}" + ("_activo" if _es_activo else ""),
             use_container_width=True,
             on_click=_cambiar_apartado,
