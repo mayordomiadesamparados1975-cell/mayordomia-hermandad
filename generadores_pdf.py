@@ -558,10 +558,15 @@ def _marco_recibo_medio_folio(canvas, doc):
         canvas.drawRightString(w - 42, _base + 10, "Área de Mayordomía")
     canvas.restoreState()
 
-def generar_pdf_recibo(row, formato_profesional=True, medio_folio=True):
+def generar_pdf_recibo(row, formato_profesional=True, medio_folio=True,
+                       beneficiario_simplificado=True):
     """Recibo/justificante de un asiento en medio folio, aprobado por
     Pablo el 26/12/2026: un solo A4 blanco con los dos ejemplares
-    (interesado arriba, hermandad abajo) y linea de corte en el centro.
+    (beneficiario/donante arriba, hermandad abajo) y linea de corte.
+    El ejemplar de arriba es simplificado, sin datos internos (sin
+    partida, cuenta, asiento, observaciones ni pendiente); el de
+    abajo va completo para mayordomia, como aprobo Pablo el
+    26/12/2026 tras ver la maqueta del recibo del beneficiario.
     Mismo formato moderno y serio: escudo burdeos, titulo serif con
     rombo dorado, importe en burdeos y cantidad en letras en negrita
     burdeos dentro de una franja de fondo blanco verdadero con borde
@@ -610,6 +615,9 @@ def generar_pdf_recibo(row, formato_profesional=True, medio_folio=True):
         verbo_rec = "Cobrado" if es_ingreso else "Pagado"
         filas.append((verbo_rec, fmt_eur(_liquidado_fila(row))))
         filas.append(("Pendiente", fmt_eur(_falta_fila(row))))
+    _obs_txt = str(row.get('Observaciones', '') or '').strip()
+    if _obs_txt:
+        filas.append(("Observaciones", _obs_txt))
     # Si algun texto es largo, se compacta un punto para que cada
     # ejemplar siga cabiendo en su medio folio sin saltar de pagina.
     _largo = max(len(str(v or '')) for _et, v in filas)
@@ -618,25 +626,49 @@ def generar_pdf_recibo(row, formato_profesional=True, medio_folio=True):
     _lead = 9.2 if _compacto else 10.2
     _pad = 1.0 if _compacto else 1.1
     _letras = importe_en_letras(importe_positivo).capitalize()
+    _liquidado = _liquidado_fila(row)
+    _importe_simple = _liquidado if _liquidado > 0 else importe_positivo
+    _letras_simple = importe_en_letras(_importe_simple).capitalize()
+    _filas_simple = [
+        ("Donante" if es_ingreso else "Beneficiario", prov_txt),
+        ("Concepto", row.get('Concepto')),
+        ("Forma de entrega" if es_ingreso else "Forma de pago",
+         row.get('Forma Pago')),
+        ("Fecha", _fecha_es(row.get('Fecha')))]
 
-    def _ejemplar(ejemplar):
+    def _ejemplar(ejemplar, simplificado=False):
         story = []
-        story.append(Paragraph(titulo, est(
+        _tit = ("Justificante de donativo" if es_ingreso else "Recibo") \
+            if simplificado else titulo
+        story.append(Paragraph(_tit, est(
             'RecTit', fontName='Times-Bold', fontSize=19, leading=22,
             textColor=_BURDEOS)))
         story.append(Spacer(1, 2))
         story.append(Paragraph(
+            f"{ejemplar} · {_fecha_es(row.get('Fecha'))}" if simplificado else
             f"{ejemplar} · Asiento nº {row.get('id')} · "
             f"{_fecha_es(row.get('Fecha'))}",
             est('RecSub', fontName='Helvetica', fontSize=8, leading=10,
                 textColor=_GRIS_PDF)))
         story.append(Spacer(1, 2))
         story.append(_rombo_dorado(300)); story.append(Spacer(1, 3))
+        if simplificado:
+            _intro = ("La Hermandad de Nuestra Señora de los Desamparados "
+                      "ha recibido, en concepto de donativo, la cantidad de:"
+                      if es_ingreso else
+                      "He recibido de la Hermandad de Nuestra Señora de "
+                      "los Desamparados la cantidad de:")
+            story.append(Paragraph(_intro, est(
+                'RecIntro', fontName='Times-Roman', fontSize=11.5,
+                leading=14, textColor=colors.HexColor("#2B2B2B"))))
+            story.append(Spacer(1, 4))
         _izq = RLTable([
-            [Paragraph("<b>IMPORTE TOTAL</b>", est(
+            [Paragraph("<b>" + (("CANTIDAD ENTREGADA" if es_ingreso else
+                                  "CANTIDAD RECIBIDA") if simplificado
+                                 else "IMPORTE TOTAL") + "</b>", est(
                 'RecImpEt', fontName='Helvetica-Bold', fontSize=8.5,
                 leading=10, textColor=_GRIS_PDF))],
-            [Paragraph(fmt_eur(importe_positivo), est(
+            [Paragraph(fmt_eur(_importe_simple if simplificado else importe_positivo), est(
                 'RecImpVal', fontName='Times-Bold', fontSize=22,
                 leading=26, textColor=_BURDEOS))],
         ], colWidths=(196,))
@@ -650,7 +682,7 @@ def generar_pdf_recibo(row, formato_profesional=True, medio_folio=True):
             [Paragraph("C A N T I D A D&nbsp;&nbsp;E N&nbsp;&nbsp;L E T R A S",
                        est('RecLetEt', fontName='Helvetica-Bold', fontSize=7.5,
                            leading=9, textColor=_DORADO))],
-            [Paragraph(f"<b>{_esc(_letras)}</b>", est(
+            [Paragraph(f"<b>{_esc(_letras_simple if simplificado else _letras)}</b>", est(
                 'RecLetVal', fontName='Helvetica-Bold', fontSize=10.5,
                 leading=13.5, textColor=_BURDEOS))],
         ], colWidths=(262,))
@@ -676,7 +708,7 @@ def generar_pdf_recibo(row, formato_profesional=True, medio_folio=True):
         detalle = est('RecDetalle', fontName='Helvetica', fontSize=_f_dato,
                       leading=_lead, textColor=colors.HexColor("#2B2B2B"))
         datos = [[Paragraph("DATO", e['cab']), Paragraph("DETALLE", e['cab'])]]
-        for etiqueta, valor in filas:
+        for etiqueta, valor in (_filas_simple if simplificado else filas):
             datos.append([Paragraph(etiqueta, dato),
                           Paragraph("" if valor is None else str(valor), detalle)])
         tabla = RLTable(datos, colWidths=(170, _ancho - 170))
@@ -691,9 +723,14 @@ def generar_pdf_recibo(row, formato_profesional=True, medio_folio=True):
                 _estilo.append(('BACKGROUND', (0, _i), (-1, _i), _FONDO_ALT))
         tabla.setStyle(TableStyle(_estilo))
         story.append(tabla)
-        story.append(Spacer(1, 22 if len(filas) <= 9 else 16))
-        cargos = (["Firma y sello del Mayordomo"] if es_ingreso else
-                  ["Páguese, el Mayordomo", "Recibí, el beneficiario / perceptor"])
+        story.append(Spacer(1, 34 if simplificado else (22 if len(filas) <= 9 else 16)))
+        if simplificado:
+            cargos = (["El donante", "El Mayordomo"] if es_ingreso else
+                      ["Recibí, el beneficiario", "El Mayordomo"])
+        elif es_ingreso:
+            cargos = ["El Mayordomo", "Recibí, la Hermandad"]
+        else:
+            cargos = ["Páguese, el Mayordomo", "Recibí, el beneficiario"]
         _hueco = 22; _n = len(cargos)
         _ancho_f = (_ancho - _hueco * (_n - 1)) / _n
         celdas, anchos, estilo_f = [], [], [
@@ -715,7 +752,8 @@ def generar_pdf_recibo(row, formato_profesional=True, medio_folio=True):
         story.append(firmas)
         return story
 
-    story = _ejemplar("EJEMPLAR PARA EL INTERESADO")
+    story = _ejemplar("EJEMPLAR PARA EL DONANTE" if es_ingreso else
+                      "EJEMPLAR PARA EL BENEFICIARIO", simplificado=True)
     story.append(FrameBreak())
     story += _ejemplar("EJEMPLAR PARA LA HERMANDAD")
     doc.build(story)
