@@ -2556,18 +2556,20 @@ if apartado_activo == "libro":
         _es_frac_sin_liq = df_f.apply(es_fraccionado_sin_liquidar, axis=1)
         df_listado = df_f.loc[~_es_frac_sin_liq]
         _n_frac_ocultos = int(_es_frac_sin_liq.sum())
-        # Menos toques (26/12/2026): el listado sale ya abierto, sin tener
-        # que desplegarlo. Sigue paginado de 10 en 10 para no ralentizar.
-        _titulo_listado = f"📋 Listado de Movimientos ({len(df_listado)} apuntes)"
+        # Diario plegado al abrir (26/12/2026, a petición de Pablo): el
+        # listado sale cerrado por defecto y se despliega con un toque.
+        # Una vez desplegado, Anterior/Siguiente como en «menos toques»,
+        # paginado de 10 en 10 para no ralentizar.
+        _titulo_listado = f"📋 Listado de Movimientos ({len(df_listado)} apuntes): pulsa aquí para desplegarlo"
         if _n_frac_ocultos:
             _titulo_listado += f" · {_n_frac_ocultos} fraccionado{'s' if _n_frac_ocultos != 1 else ''} sin liquidar en Pendientes"
-        st.markdown(f"#### {_titulo_listado}")
-        if _n_frac_ocultos:
-            st.caption("Los fraccionados sin liquidar no salen en este listado para no duplicarlos: están arriba, en «⏳ Pendientes de pago/cobro», donde se les añaden los pagos. Cuando queden liquidados del todo aparecerán aquí. Los totales de arriba y el Excel/PDF no cambian: siguen contando lo ya pagado/cobrado de esos asientos.")
-        if df_listado.empty:
-            st.caption("No hay movimientos liquidados que coincidan con los filtros seleccionados.")
-        else:
-            dibujar_tabla_movimientos(df_listado)
+        with st.expander(_titulo_listado, expanded=False):
+            if _n_frac_ocultos:
+                st.caption("Los fraccionados sin liquidar no salen en este listado para no duplicarlos: están arriba, en «⏳ Pendientes de pago/cobro», donde se les añaden los pagos. Cuando queden liquidados del todo aparecerán aquí. Los totales de arriba y el Excel/PDF no cambian: siguen contando lo ya pagado/cobrado de esos asientos.")
+            if df_listado.empty:
+                st.caption("No hay movimientos liquidados que coincidan con los filtros seleccionados.")
+            else:
+                dibujar_tabla_movimientos(df_listado)
 
     else:
         st.info("No hay movimientos que coincidan con los filtros seleccionados.")
