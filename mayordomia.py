@@ -33,7 +33,7 @@ if not (_funcion_al_dia(_generadores_pdf, "importe_en_letras")
         and _funcion_al_dia(_generadores_pdf, "generar_pdf_resumen",
                             "formato_profesional")
         and _funcion_al_dia(_generadores_pdf, "generar_pdf_recibo",
-                            "formato_profesional")):
+                            "medio_folio")):
     _importlib.reload(_generadores_pdf)
     globals().update({k: v for k, v in vars(_generadores_pdf).items()
                       if not k.startswith("__")})
@@ -2170,16 +2170,18 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
                     st.session_state["asiento_en_edicion"] = _clave_edicion
                 st.rerun()
             txt_b = "📥 Preparar Justificante" if r_tipo == 'Ingreso' else "📄 Preparar Recibí"
-            # Clave versionada (v4 = recibo con acabado profesional moderno
-            # y serio aprobado el 26/12/2026, cantidad en letras y nombre
+            # Clave versionada (v5 = recibo en medio folio aprobado el
+            # 26/12/2026, dos ejemplares en un A4 con linea de corte,
+            # cantidad en letras en negrita burdeos sobre fondo blanco y nombre
             # de descarga con fecha y hora): un PDF preparado en sesion con
             # una version anterior de la app no se ofrece para descargar;
             # hay que volver a prepararlo. El nombre con fecha y hora evita
             # abrir por error una descarga vieja con el mismo nombre.
-            _clave_pdf = f"pdf_recibo_v4_{r_id}"
+            _clave_pdf = f"pdf_recibo_v5_{r_id}"
             st.session_state.pop(f"pdf_listo_{r_id}", None)
             st.session_state.pop(f"pdf_recibo_v2_{r_id}", None)
             st.session_state.pop(f"pdf_recibo_v3_{r_id}", None)
+            st.session_state.pop(f"pdf_recibo_v4_{r_id}", None)
             if cd.button(txt_b, key=f"{prefijo}_prep_pdf_{r_id}", use_container_width=True):
                 st.session_state[_clave_pdf] = {
                     "datos": generar_pdf_recibo(row).getvalue(),
