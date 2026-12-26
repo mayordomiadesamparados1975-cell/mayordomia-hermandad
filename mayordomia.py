@@ -2043,6 +2043,123 @@ div[class*="st-key-apartado_btn_"][class*="_activo"] button {
     div[class*="st-key-inicio_card_"] button { min-height: 104px; }
     div[class*="st-key-inicio_card_"] button p { font-size: 18px; }
 }
+/* Desplegables serios en TODA la app (26/12/2026, lista completa
+   aprobada por Pablo): las 23 secciones desplegables, los 24
+   selectores, el panel de filtros, calendarios y casillas que
+   despliegan campos llevan el mismo acabado que el resto. Solo se
+   viste el marco de los controles de serie de Streamlit (la lista
+   que se abre no se rehace por dentro): no cambia comportamiento,
+   contabilidad ni velocidad. Punto de vuelta si en el movil algo
+   se comporta raro: commit 12f4446. */
+/* Secciones desplegables: historial, ZIP, filtros, ayuda, etc. */
+div[data-testid="stExpander"] {
+    border: 1px solid #E3D5CC; border-left: 5px solid #C9A227;
+    border-radius: 14px; background: #FFFFFF; overflow: hidden; }
+div[data-testid="stExpander"] details > summary {
+    padding: 14px 16px; min-height: 52px; cursor: pointer;
+    font-weight: 700; color: #4A0013; background: #FFFFFF;
+    list-style: none; }
+div[data-testid="stExpander"] details > summary:hover { background: #FDF6F8; }
+div[data-testid="stExpander"] details[open] > summary {
+    background: #F7E8EC; border-bottom: 2px solid #C9A227; }
+div[data-testid="stExpander"] summary [data-testid="stIconMaterial"],
+div[data-testid="stExpander"] summary svg {
+    color: #800020 !important; background: #F7E8EC;
+    border: 1px solid #E3C4CC; border-radius: 50%; padding: 3px; }
+div[data-testid="stExpander"] details[open] summary [data-testid="stIconMaterial"],
+div[data-testid="stExpander"] details[open] summary svg {
+    background: #800020; color: #FFFFFF !important; border-color: #800020; }
+div[data-testid="stExpanderDetails"] { padding: 8px 16px 16px 16px; }
+/* Etiquetas de campo: burdeos en mayusculas con linea dorada */
+div[data-testid="stSelectbox"] [data-testid="stWidgetLabel"] p,
+div[data-testid="stMultiSelect"] [data-testid="stWidgetLabel"] p,
+div[data-testid="stDateInput"] [data-testid="stWidgetLabel"] p,
+div[data-testid="stNumberInput"] [data-testid="stWidgetLabel"] p,
+div[data-testid="stTextInput"] [data-testid="stWidgetLabel"] p,
+div[data-testid="stTextArea"] [data-testid="stWidgetLabel"] p,
+div[data-testid="stFileUploader"] [data-testid="stWidgetLabel"] p,
+div[data-testid="stRadio"] [data-testid="stWidgetLabel"] p {
+    color: #800020; font-size: 13px; font-weight: 800;
+    letter-spacing: 0.8px; text-transform: uppercase;
+    border-bottom: 2px solid #C9A227; display: inline-block;
+    padding-bottom: 3px; margin-bottom: 6px; }
+/* Selectores, multiselect, fechas y campos: borde fino, fondo
+   blanco, valor en negrita y flecha burdeos */
+div[data-testid="stSelectbox"] div[data-baseweb="select"] > div,
+div[data-testid="stMultiSelect"] div[data-baseweb="select"] > div,
+div[data-testid="stDateInput"] div[data-baseweb="input"],
+div[data-testid="stNumberInput"] div[data-baseweb="input"],
+div[data-testid="stTextInput"] div[data-baseweb="input"],
+div[data-testid="stTextArea"] div[data-baseweb="textarea"] {
+    background: #FFFFFF; border: 1px solid #D9C7BE; border-radius: 12px;
+    min-height: 50px; box-shadow: 0 2px 6px rgba(74, 0, 19, 0.05); }
+div[data-testid="stSelectbox"] div[data-baseweb="select"] > div:focus-within,
+div[data-testid="stMultiSelect"] div[data-baseweb="select"] > div:focus-within,
+div[data-testid="stDateInput"] div[data-baseweb="input"]:focus-within,
+div[data-testid="stNumberInput"] div[data-baseweb="input"]:focus-within,
+div[data-testid="stTextInput"] div[data-baseweb="input"]:focus-within,
+div[data-testid="stTextArea"] div[data-baseweb="textarea"]:focus-within {
+    border-color: #800020; box-shadow: 0 0 0 3px rgba(201, 162, 39, 0.35); }
+div[data-testid="stSelectbox"] div[data-baseweb="select"] div[value],
+div[data-testid="stSelectbox"] input,
+div[data-testid="stMultiSelect"] input,
+div[data-testid="stDateInput"] input {
+    font-weight: 700; color: #2B2B2B; font-size: 16px; }
+div[data-testid="stSelectbox"] svg, div[data-testid="stMultiSelect"] svg,
+div[data-testid="stDateInput"] svg { color: #800020; }
+div[data-testid="stMultiSelect"] span[data-baseweb="tag"] {
+    background: #800020; border-radius: 999px; font-weight: 700; }
+/* Lista que se abre al desplegar (popover de serie, solo vestida) */
+div[data-baseweb="popover"] ul[role="listbox"],
+div[data-baseweb="menu"] ul {
+    border: 1px solid #E3C4CC; border-top: 3px solid #C9A227;
+    border-radius: 12px; box-shadow: 0 10px 26px rgba(74, 0, 19, 0.20); }
+div[data-baseweb="popover"] li[role="option"]:hover,
+div[data-baseweb="menu"] li:hover { background: #F7E8EC; }
+/* Calendario desplegable */
+div[data-baseweb="calendar"] {
+    border: 1px solid #E3C4CC; border-top: 3px solid #C9A227;
+    border-radius: 14px; box-shadow: 0 10px 26px rgba(74, 0, 19, 0.20); }
+div[data-baseweb="calendar"] div[aria-selected="true"] {
+    background: #800020 !important; color: #FFFFFF !important;
+    border-radius: 50%; }
+/* Casillas, interruptores y opciones que despliegan campos */
+.stCheckbox > label, .stToggle > label, .stRadio > label {
+    min-height: 44px; align-items: center; }
+div[data-testid="stCheckbox"] input, div[data-testid="stRadio"] input {
+    accent-color: #800020; width: 20px; height: 20px; }
+div[data-testid="stCheckbox"] label[data-baseweb="checkbox"] > span:first-child,
+div[data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child {
+    border-color: #800020 !important; }
+div[data-testid="stToggle"] label[data-baseweb="checkbox"] > div:first-child {
+    background-color: #D9C7BE; }
+div[data-testid="stToggle"] input:checked + div,
+div[data-testid="stToggle"] label[data-baseweb="checkbox"]:has(input:checked) > div:first-child {
+    background-color: #800020 !important; }
+/* Subir archivos (remesa, borrador, restaurar ZIP, ticket) */
+div[data-testid="stFileUploaderDropzone"] {
+    background: #FFFFFF; border: 2px dashed #E3C4CC; border-radius: 14px;
+    padding: 14px; }
+div[data-testid="stFileUploaderDropzone"]:hover {
+    border-color: #800020; background: #FDF6F8; }
+div[data-testid="stFileUploaderDropzone"] button {
+    background: #F7E8EC !important; color: #800020 !important;
+    border: 1px solid #E3C4CC !important; box-shadow: none; }
+/* Ventana de editar concepto y demas dialogos */
+div[data-testid="stDialog"] div[role="dialog"] {
+    border: 1px solid #E3C4CC; border-top: 5px solid #C9A227;
+    border-radius: 18px; box-shadow: 0 16px 40px rgba(74, 0, 19, 0.28); }
+/* Tablas del historial y visores */
+div[data-testid="stDataFrame"], div[data-testid="stTable"] {
+    border: 1px solid #E7DDD8; border-top: 3px solid #C9A227;
+    border-radius: 14px; overflow: hidden; background: #FFFFFF; }
+@media (max-width: 700px) {
+    div[data-testid="stExpander"] details > summary { padding: 14px 12px; }
+    div[data-testid="stExpanderDetails"] { padding: 8px 12px 14px 12px; }
+    div[data-testid="stSelectbox"] div[data-baseweb="select"] > div,
+    div[data-testid="stMultiSelect"] div[data-baseweb="select"] > div,
+    div[data-testid="stDateInput"] div[data-baseweb="input"] { min-height: 54px; }
+}
 </style>
 """, unsafe_allow_html=True)
 # Marca de agua del escudo burdeos, como el papel oficial (giro serio,
