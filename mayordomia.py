@@ -540,6 +540,26 @@ def es_fraccionado_sin_liquidar(row):
         return True
     return str(row.get("Concepto", "") or "").strip().endswith("(resto pendiente)") if hasattr(row, "get") else False
 
+def chip_estado_html(row):
+    """Chip de estado junto a la etiqueta Ingreso/Gasto (26/12/2026).
+
+    Ámbar si falta algo: «Pendiente de cobrar/pagar» en un pendiente
+    ordinario entero, «Fraccionado · quedan X €» si ya hay parte liquidada
+    o consta como fraccionado. Verde si un fraccionado ya quedó liquidado.
+    Solo dibuja con datos de la fila; no toca saldos ni velocidad.
+    """
+    _liq, _falta = liquidado_y_falta_fila(row)
+    if _falta > 0.005:
+        if _liq > 0.005 or es_fraccionado_sin_liquidar(row):
+            _txt = f"Fraccionado · quedan {fmt_eur(_falta)}"
+        else:
+            _txt = "Pendiente de cobrar" if str(row.get("Tipo", "") or "") == "Ingreso" else "Pendiente de pagar"
+        return f" <span class='chip-estado chip-pendiente'>⏳ {_txt}</span>"
+    _nota = parse_nota_parcial(row.get("Observaciones", "")) if hasattr(row, "get") else None
+    if _nota and _nota.get("estado") == "liquidado":
+        return " <span class='chip-estado chip-liquidado'>✅ Fraccionado liquidado</span>"
+    return ""
+
 def buscar_asiento_original_parcial(df, fila_resto):
     """Asiento original de un resto antiguo «(resto pendiente)», si es único."""
     concepto = str(fila_resto.get("Concepto", "") or "").strip()
@@ -1364,6 +1384,12 @@ div[class*="st-key-apartado_btn_"][class*="_activo"] button [data-testid="stIcon
     font-size: 13.5px; font-weight: 700; margin-top: 6px; }
 .etiqueta-ingreso { background: #DCF2E3; color: #1E7A46; }
 .etiqueta-gasto { background: #F7E8EC; color: #800020; }
+/* Chip de estado (26/12/2026): ámbar pendiente/fraccionado junto a la etiqueta */
+.chip-estado {
+    display: inline-block; border-radius: 999px; padding: 3px 12px;
+    font-size: 13.5px; font-weight: 700; margin-top: 6px; margin-left: 6px; }
+.chip-pendiente { background: #FEF3C7; color: #92400E; border: 1px solid #F59E0B; }
+.chip-liquidado { background: #DCFCE7; color: #166534; }
 .importe-ingreso { color: #1E7A46; }
 .importe-gasto { color: #800020; }
 /* Cabecera burdeos oscuro con línea dorada */
@@ -1800,14 +1826,9 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
             _nota_fila = parse_nota_parcial(r_obs)
             _f1 = _fecha_iso(row.get('Fecha 1er pago', '')) or ((_nota_fila or {}).get('fecha_primer', '') if _nota_fila else '') or (_fecha_iso(r_fec) if _nota_fila and r_liq > 0 else '')
             _f2 = _fecha_iso(row.get('Fecha 2º pago', '')) or ((_nota_fila or {}).get('fecha_segundo', '') if _nota_fila else '')
-            if r_falta > 0 and r_liq > 0:
-                txt_p = f" <span style='color:#d97706; font-weight:bold; font-size:11px; background:#fef3c7; padding:2px 6px; border-radius:3px;'>⏳ FRACCIONADO · falta {fmt_eur(r_falta)}</span>"
-            elif r_falta > 0:
-                txt_p = " <span style='color:#d97706; font-weight:bold; font-size:11px; background:#fef3c7; padding:2px 6px; border-radius:3px;'>⏳ PENDIENTE</span>"
-            elif _nota_fila and _nota_fila.get('estado') == 'liquidado':
-                txt_p = " <span style='color:#166534; font-weight:bold; font-size:11px; background:#dcfce7; padding:2px 6px; border-radius:3px;'>✅ FRACCIONADO LIQUIDADO</span>"
-            else:
-                txt_p = ""
+            # Chip de estado ámbar junto a la etiqueta (sustituye al aviso
+            # pequeño que iba junto al concepto).
+            txt_p = chip_estado_html(row)
             _sust_fila = 'cobro' if r_tipo == 'Ingreso' else 'pago'
             _pagos_fila = pagos_de_fila(row, r_liq, r_falta) if (_nota_fila or r_falta > 0) else []
             _partes_fechas = []
@@ -1835,7 +1856,7 @@ def dibujar_tabla_movimientos(df_f, prefijo="diario"):
             _es_ingreso = r_tipo == 'Ingreso'
             _clase_etiqueta = "etiqueta-ingreso" if _es_ingreso else "etiqueta-gasto"
             _txt_etiqueta = f"<br/><span class='etiqueta-asiento {_clase_etiqueta}'>{'Ingreso' if _es_ingreso else 'Gasto'} · {html.escape(str(r_par))}</span>"
-            cb.markdown(f"**{html.escape(str(r_con))}**{txt_prov}{txt_fac}{txt_p}<br/><small style='color:gray;'>{html.escape(_fecha_hora_es(r_fec))} | {html.escape(str(r_pag))} ({html.escape(str(r_cue))})</small>{_txt_etiqueta}{txt_obs}{txt_fechas}", unsafe_allow_html=True)
+            cb.markdown(f"**{html.escape(str(r_con))}**{txt_prov}{txt_fac}<br/><small style='color:gray;'>{html.escape(_fecha_hora_es(r_fec))} | {html.escape(str(r_pag))} ({html.escape(str(r_cue))})</small>{_txt_etiqueta}{txt_p}{txt_obs}{txt_fechas}", unsafe_allow_html=True)
             _clase_importe = "importe-ingreso" if _es_ingreso else "importe-gasto"
             _signo_importe = "+" if _es_ingreso else "−"
             _desglose_txt = f"<br/><small style='color:#4b5563;'>{'cobrado' if _es_ingreso else 'pagado'} {fmt_eur(r_liq)} · falta {fmt_eur(r_falta)}</small>" if r_falta > 0 else ""
@@ -2239,12 +2260,11 @@ if modo_movil:
     if not df_global.empty:
         for _, r_m in df_global.head(5).iterrows():
             _es_ing_m = r_m.get('Tipo') == 'Ingreso'
-            _falta_m = float(r_m.get('Falta (€)') or 0) if 'Falta (€)' in r_m else 0.0
-            _nota_m = f" · ⏳ falta {fmt_eur(_falta_m)}" if _falta_m > 0 else ""
+            _chip_m = chip_estado_html(r_m)
             _clase_m = "etiqueta-ingreso" if _es_ing_m else "etiqueta-gasto"
             _clase_imp_m = "importe-ingreso" if _es_ing_m else "importe-gasto"
             _signo_m = "+" if _es_ing_m else "−"
-            st.markdown(f"<span class='{_clase_imp_m}'><b>{_signo_m}{fmt_eur(abs(float(r_m.get('Importe (€)') or 0)))}</b></span>{_nota_m} — {html.escape(str(r_m.get('Concepto')))}<br/><span class='etiqueta-asiento {_clase_m}'>{'Ingreso' if _es_ing_m else 'Gasto'} · {html.escape(str(r_m.get('Partida')))}</span> <br/><small style='color:gray;'>{html.escape(_fecha_hora_es(r_m.get('Fecha')))} | {html.escape(str(r_m.get('Cuenta')))}</small>", unsafe_allow_html=True)
+            st.markdown(f"<span class='{_clase_imp_m}'><b>{_signo_m}{fmt_eur(abs(float(r_m.get('Importe (€)') or 0)))}</b></span> — {html.escape(str(r_m.get('Concepto')))}<br/><span class='etiqueta-asiento {_clase_m}'>{'Ingreso' if _es_ing_m else 'Gasto'} · {html.escape(str(r_m.get('Partida')))}</span>{_chip_m}<br/><small style='color:gray;'>{html.escape(_fecha_hora_es(r_m.get('Fecha')))} | {html.escape(str(r_m.get('Cuenta')))}</small>", unsafe_allow_html=True)
     pie_pagina()
     st.stop()
 
