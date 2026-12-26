@@ -1335,7 +1335,7 @@ def saludo_fecha_cargo(cargo):
 def titulo_con_ayuda(titulo, ayuda):
     """Título del apartado con su ayuda breve «?» plegada: solo se abre
     si se toca, para quien entra por primera vez o en solo lectura."""
-    st.markdown(f"#### {titulo}")
+    st.markdown(f"<div class='titulo-apartado'>{html.escape(titulo)}</div>", unsafe_allow_html=True)
     with st.expander("❓ ¿Para qué sirve este apartado?", expanded=False):
         st.markdown(
             "<div class='ayuda-apartado'><span class='ayuda-signo'>?</span>"
@@ -1614,10 +1614,77 @@ hr { border-color: #E3D5CC; }
     .pie-hermandad { font-size: 12.5px; }
     .aviso-burdeos { font-size: 15px; }
 }
+/* Giro serio aprobado por Pablo el 26/12/2026 (maqueta): portada de
+   inicio, titulos serif con linea dorada y tarjetas con acabado
+   bancario. Solo aspecto y navegacion: sin consultas nuevas. */
+.titulo-apartado {
+    font-family: Georgia, "Times New Roman", serif; font-size: 27px;
+    font-weight: 700; color: #4A0013; line-height: 1.2;
+    display: inline-block; border-bottom: 3px solid #C9A227;
+    padding-bottom: 5px; margin: 6px 0 12px 0; }
+.titulo-inicio {
+    font-family: Georgia, "Times New Roman", serif; font-size: 46px;
+    font-weight: 700; color: #5C0017; line-height: 1.1;
+    display: inline-block; border-bottom: 4px solid #C9A227;
+    padding-bottom: 8px; margin: 4px 0 16px 0; }
+.titulo-inicio .ejercicio { color: #6B5B52; font-size: 30px; font-weight: 400; }
+.titulo-apartados-inicio {
+    font-family: Georgia, "Times New Roman", serif; font-size: 30px;
+    font-weight: 700; color: #5C0017; display: inline-block;
+    border-bottom: 3px solid #C9A227; padding-bottom: 5px;
+    margin: 18px 0 14px 0; }
+.tarjeta-total { background: linear-gradient(135deg, #5C0017, #4A0013);
+    border: 1px solid #C9A227; border-left: 1px solid #C9A227;
+    box-shadow: 0 6px 16px rgba(74, 0, 19, 0.25); }
+.tarjeta-total .etiqueta { color: #E8C96A; }
+.tarjeta-total .cantidad { color: #FFFFFF; }
+.pendientes-ambar {
+    background: #FEF3C7; border: 1px solid #EBCB7A; border-radius: 14px;
+    padding: 15px 20px; margin: 4px 0 8px 0; color: #92400E;
+    font-size: 17px; font-weight: 700;
+    box-shadow: 0 3px 10px rgba(146, 64, 14, 0.14); }
+div[class*="st-key-inicio_card_"] button {
+    background: #FFFFFF !important; color: #2B2B2B !important;
+    border: 1px solid #E7DDD8 !important; border-radius: 16px;
+    min-height: 112px; text-align: left;
+    box-shadow: 0 6px 16px rgba(74, 0, 19, 0.13); }
+div[class*="st-key-inicio_card_"] button:hover {
+    background: #FDF8F2 !important; color: #5C0017 !important;
+    border-color: #C9A227 !important; }
+div[class*="st-key-inicio_card_"] button p {
+    font-family: Georgia, "Times New Roman", serif; font-size: 21px;
+    font-weight: 700; line-height: 1.35; }
+div[class*="st-key-inicio_card_"] button [data-testid="stIconMaterial"] {
+    background: #F7E8EC; color: #800020; border: 1px solid #C9A227;
+    border-radius: 50%; padding: 11px; font-size: 26px !important;
+    line-height: 1; flex: none; }
+div[class*="st-key-inicio_card_registrar"] button {
+    border: 2px solid #C9A227 !important; }
+div[class*="st-key-inicio_card_registrar"] button [data-testid="stIconMaterial"] {
+    background: #5C0017; color: #FFFFFF; }
+div[class*="st-key-apartado_btn_"][class*="_activo"] button {
+    border: 2px solid #C9A227 !important;
+    box-shadow: 0 6px 16px rgba(74, 0, 19, 0.25); }
+@media (max-width: 700px) {
+    .titulo-inicio { font-size: 40px; }
+    .titulo-inicio .ejercicio { display: block; font-size: 26px; margin-top: 4px; }
+    div[class*="st-key-inicio_card_"] button { min-height: 104px; }
+    div[class*="st-key-inicio_card_"] button p { font-size: 18px; }
+}
 </style>
 """, unsafe_allow_html=True)
+# Marca de agua suave del escudo burdeos al fondo, como el papel oficial
+# (giro serio, 26/12/2026). Imagen ligera ya incrustada, sin consultas.
+st.markdown(
+    "<style>.stApp::before { content: ''; position: fixed; "
+    "right: -70px; bottom: -90px; width: 560px; height: 560px; "
+    f"background-image: url(data:image/webp;base64,{ESCUDO_BURDEOS_B64}); "
+    "background-repeat: no-repeat; background-size: contain; "
+    "opacity: 0.055; pointer-events: none; z-index: 0; }</style>",
+    unsafe_allow_html=True,
+)
 
-def _tarjetas_saldos_html(s_caja, s_banco, pend_cobro, pend_pago, mostrar=True):
+def _tarjetas_saldos_html(s_caja, s_banco, pend_cobro, pend_pago, mostrar=True, pendientes_ambar=False, n_pendientes=0):
     """Tarjetas de saldos de la maqueta profesional: caja y banco en
     blanco con franja burdeos, total destacado (dorado en ordenador,
     burdeos a todo el ancho en móvil) y pendientes en una línea.
@@ -1628,15 +1695,63 @@ def _tarjetas_saldos_html(s_caja, s_banco, pend_cobro, pend_pago, mostrar=True):
     _total = fmt_eur(s_caja + s_banco) if mostrar else _oculto
     _pc = fmt_eur(pend_cobro) if mostrar else _oculto
     _pp = fmt_eur(pend_pago) if mostrar else _oculto
+    if pendientes_ambar and n_pendientes > 0:
+        _ptotal = fmt_eur(pend_cobro + pend_pago) if mostrar else _oculto
+        _pendientes_html = (
+            f"<div class='pendientes-ambar'>⏳ Pendientes: {n_pendientes} "
+            f"por cobrar/pagar · {_ptotal}</div>"
+        )
+    elif pendientes_ambar:
+        _pendientes_html = ""
+    else:
+        _pendientes_html = f"<div class='pendientes-saldos'>Pendiente de cobro {_pc} · Pendiente de pago {_pp}</div>"
     return (
         "<div class='tarjetas-saldos'>"
         f"<div class='tarjeta-saldo'><div class='etiqueta'>Caja</div><div class='cantidad'>{_caja}</div></div>"
         f"<div class='tarjeta-saldo'><div class='etiqueta'>Banco</div><div class='cantidad'>{_banco}</div></div>"
         f"<div class='tarjeta-saldo tarjeta-total'><div class='etiqueta'>Total</div><div class='cantidad'>{_total}</div></div>"
-        "</div>"
-        f"<div class='pendientes-saldos'>Pendiente de cobro {_pc} · Pendiente de pago {_pp}</div>"
+        "</div>" + _pendientes_html
     )
 
+
+# --- Giro serio (26/12/2026): portada de inicio al entrar. Solo dibuja
+# saldos y pendientes que ya se leen: no anade consultas. Registrar
+# pasa a ser un toque mas desde el inicio, como en la maqueta. ---
+_APARTADOS_INICIO = [
+    ("registrar", "Registrar", "Nuevo movimiento", ":material/edit:"),
+    ("libro", "Libro Diario", "Buscar y editar", ":material/search:"),
+    ("presupuestos", "Presupuestos", "Cierre y Palacio", ":material/bar_chart:"),
+    ("configuracion", "Configuración", "Copias y datos", ":material/settings:"),
+]
+
+def _ir_a_apartado(clave, salir_movil=False):
+    st.session_state["apartado_activo"] = clave
+    if salir_movil:
+        st.session_state["modo_movil_toggle"] = False
+
+def titulo_inicio():
+    st.markdown(
+        f"<div class='titulo-inicio'>Inicio <span class='ejercicio'>· Ejercicio {ahora_madrid().year}</span></div>",
+        unsafe_allow_html=True,
+    )
+
+def dibujar_tarjetas_inicio(es_movil):
+    """Los 4 apartados como tarjetas grandes de la portada."""
+    st.markdown("<div class='titulo-apartados-inicio'>Apartados</div>", unsafe_allow_html=True)
+    _filas = [_APARTADOS_INICIO[:2], _APARTADOS_INICIO[2:]] if es_movil else [_APARTADOS_INICIO]
+    for _fila in _filas:
+        _cols = st.columns(len(_fila))
+        for _col, (_clave, _nombre, _sub, _icono) in zip(_cols, _fila):
+            _col.button(
+                f"**{_nombre}**\n\n{_sub}",
+                icon=_icono,
+                key=f"inicio_card_{_clave}",
+                use_container_width=True,
+                on_click=_ir_a_apartado,
+                # En movil, Registrar abre el apunte rapido; el resto
+                # sale de la vista simplificada a su apartado completo.
+                args=(_clave, bool(es_movil and _clave != "registrar")),
+            )
 
 if "autenticado" not in st.session_state:
     st.session_state.autenticado = False
@@ -1644,6 +1759,8 @@ if "rol_usuario" not in st.session_state:
     st.session_state.rol_usuario = ""
 if "solo_lectura" not in st.session_state:
     st.session_state.solo_lectura = True
+if st.session_state.get("apartado_activo") not in ("inicio", "registrar", "libro", "presupuestos", "configuracion"):
+    st.session_state["apartado_activo"] = "inicio"
 
 if not st.session_state.autenticado:
     col1, col2, col3 = st.columns([1, 2, 1])
@@ -1670,11 +1787,13 @@ if not st.session_state.autenticado:
                 st.session_state.autenticado = True
                 st.session_state.rol_usuario = cargo_sel
                 st.session_state.solo_lectura = False
+                st.session_state["apartado_activo"] = "inicio"
                 st.rerun()
             elif cargo_sel in cargos_consulta and bool(pass_con) and hmac.compare_digest(clave, pass_con):
                 st.session_state.autenticado = True
                 st.session_state.rol_usuario = cargo_sel
                 st.session_state.solo_lectura = True
+                st.session_state["apartado_activo"] = "inicio"
                 st.rerun()
             else:
                 st.error("Contraseña incorrecta para el cargo seleccionado.")
@@ -2271,6 +2390,7 @@ with st.container(key="cabecera_hermandad"):
             st.session_state.autenticado = False
             st.session_state.rol_usuario = ""
             st.session_state.solo_lectura = True
+            st.session_state["apartado_activo"] = "inicio"
             st.rerun()
         st.caption(quien_opera)
 
@@ -2280,10 +2400,20 @@ mostrar_aviso_ok()
 # 2. DETECTOR DE MÓVIL (Fuerza la vista simplificada de forma automática)
 _ua = st.context.headers.get("User-Agent", "").lower() if hasattr(st, "context") else ""
 _es_movil = any(k in _ua for k in ("android", "iphone", "ipad", "mobile"))
-modo_movil = st.toggle("📱 Activar Vista Móvil Simplificada (Registro Rápido)", value=_es_movil)
+modo_movil = st.toggle("📱 Activar Vista Móvil Simplificada (Registro Rápido)", value=_es_movil, key="modo_movil_toggle")
 
 # 3. Si es móvil, se muestra la vista móvil simplificada y se detiene aquí la carga
+_n_pendientes = (int((df_global["Falta (€)"] > 0).sum()) if not df_global.empty else 0) + len(_restos_sin_apunte)
+if modo_movil and st.session_state.get("apartado_activo") == "inicio":
+    titulo_inicio()
+    _mostrar_inicio_m = st.toggle("👁️ Mostrar saldos", value=False, key="mostrar_saldos")
+    st.markdown(_tarjetas_saldos_html(s_caja, s_banco, _pend_cobro, _pend_pago, mostrar=_mostrar_inicio_m, pendientes_ambar=True, n_pendientes=_n_pendientes), unsafe_allow_html=True)
+    mostrar_aviso_ok()
+    dibujar_tarjetas_inicio(es_movil=True)
+    pie_pagina()
+    st.stop()
 if modo_movil:
+    st.button("⌂ Inicio", key="btn_inicio_movil", on_click=_ir_a_apartado, args=("inicio",))
     st.markdown(_tarjetas_saldos_html(s_caja, s_banco, _pend_cobro, _pend_pago, mostrar=True), unsafe_allow_html=True)
     _df_pend_movil = df_global[df_global["Falta (€)"] > 0] if not df_global.empty else df_global.iloc[0:0]
     if not _df_pend_movil.empty or _restos_sin_apunte:
@@ -2409,9 +2539,12 @@ if es_solo_lectura:
     st.info(f"👁️ **MODO SOLO LECTURA ({quien_opera})**: Puede consultar saldos, filtrar el Libro Diario y descargar informes oficiales en PDF o Excel. Las funciones de grabación y edición están deshabilitadas.")
 
 # 4. Si es ordenador de escritorio, muestra las tarjetas normales y el identificador
-mostrar_saldos = st.toggle("👁️ Mostrar saldos", value=False)
+_en_inicio = st.session_state.get("apartado_activo") == "inicio"
+if _en_inicio:
+    titulo_inicio()
+mostrar_saldos = st.toggle("👁️ Mostrar saldos", value=False, key="mostrar_saldos")
 _oculto = "**** €"
-st.markdown(_tarjetas_saldos_html(s_caja, s_banco, _pend_cobro, _pend_pago, mostrar=mostrar_saldos), unsafe_allow_html=True)
+st.markdown(_tarjetas_saldos_html(s_caja, s_banco, _pend_cobro, _pend_pago, mostrar=mostrar_saldos, pendientes_ambar=_en_inicio, n_pendientes=_n_pendientes), unsafe_allow_html=True)
 if mostrar_aviso_ok():
     st.toast("Hecho correctamente", icon="✅")
 if not es_solo_lectura:
@@ -2504,15 +2637,20 @@ _APARTADOS = [
     ("presupuestos", "Presupuestos", ":material/bar_chart:"),
     ("configuracion", "Configuración", ":material/settings:"),
 ]
-if st.session_state.get("apartado_activo") not in {c for c, _, _ in _APARTADOS}:
-    st.session_state["apartado_activo"] = "registrar"
+if st.session_state.get("apartado_activo") not in {c for c, _, _ in _APARTADOS} | {"inicio"}:
+    st.session_state["apartado_activo"] = "inicio"
+if st.session_state["apartado_activo"] == "inicio":
+    dibujar_tarjetas_inicio(es_movil=_es_movil)
+    pie_pagina()
+    st.stop()
 
 def _cambiar_apartado(clave):
     st.session_state["apartado_activo"] = clave
 
 st.markdown("<div style='font-family:Georgia,serif;font-size:19px;font-weight:700;color:#800020;margin:4px 0 8px 0'>Apartado <span style='font-family:sans-serif;font-size:14px;font-weight:400;color:#4B5563'>(toca uno; solo se prepara el que estás viendo)</span></div>", unsafe_allow_html=True)
 # En ordenador, los 4 en una fila; en móvil, grandes de dos en dos.
-_filas_ap = [_APARTADOS[:2], _APARTADOS[2:]] if _es_movil else [_APARTADOS]
+_APARTADOS_NAV = [("inicio", "Inicio", ":material/home:")] + _APARTADOS
+_filas_ap = [_APARTADOS_NAV[:2], _APARTADOS_NAV[2:4], _APARTADOS_NAV[4:]] if _es_movil else [_APARTADOS_NAV]
 for _fila_ap in _filas_ap:
     _cols_ap = st.columns(len(_fila_ap))
     for _col_ap, (_clave_ap, _nombre_ap, _icono_ap) in zip(_cols_ap, _fila_ap):
