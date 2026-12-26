@@ -26,7 +26,8 @@ def _funcion_al_dia(_modulo, _nombre, _parametro=None):
     return _parametro is None or _parametro in _inspect.signature(_f).parameters
 
 if not (_funcion_al_dia(_generadores_pdf, "importe_en_letras")
-        and _funcion_al_dia(_generadores_pdf, "generar_informe_arzobispado", "solo_tablas")):
+        and _funcion_al_dia(_generadores_pdf, "generar_informe_arzobispado", "solo_tablas")
+        and _funcion_al_dia(_generadores_pdf, "generar_informe_cabildo_anual")):
     _importlib.reload(_generadores_pdf)
     globals().update({k: v for k, v in vars(_generadores_pdf).items()
                       if not k.startswith("__")})
@@ -52,6 +53,17 @@ def generar_informe_arzobispado(df_global, dict_pres, solo_tablas=False):
         return _f(df_global, dict_pres, solo_tablas=solo_tablas)
     _resultado = _f(df_global, dict_pres)
     return _resultado[:2] if solo_tablas else _resultado
+def generar_informe_cabildo_anual(df_global, caja_ini, banco_ini, s_caja, s_banco, anio=None):
+    """Informe anual de cabildo, robusto frente a generadores_pdf en cache."""
+    _f = getattr(_generadores_pdf, "generar_informe_cabildo_anual", None)
+    if _f is None:
+        _importlib.reload(_generadores_pdf)
+        _f = _generadores_pdf.generar_informe_cabildo_anual
+        globals().update({k: v for k, v in vars(_generadores_pdf).items()
+                          if not k.startswith("__")
+                          and k not in ("generar_informe_arzobispado",
+                                        "generar_informe_cabildo_anual")})
+    return _f(df_global, caja_ini, banco_ini, s_caja, s_banco, anio=anio)
 import re as _re_palacio
 GRUPOS_PALACIO = {
     "Ingreso": {"AH", "BH", "CH", "DH", "EH", "FH", "GH", "HH", "IH"},
@@ -1504,8 +1516,29 @@ div[class*="st-key-cabecera_hermandad"] {
 .panel-acceso {
     background: linear-gradient(135deg, #5C0017, #4A0013);
     border-bottom: 4px solid #C9A227; border-radius: 18px;
-    padding: 26px 20px 22px 20px; margin-bottom: 18px; text-align: center;
+    padding: 34px 24px 28px 24px; margin-bottom: 18px; text-align: center;
     box-shadow: 0 6px 18px rgba(74, 0, 19, 0.28); }
+/* Acceso como puerta de la hermandad: escudo blanco grande sobre burdeos */
+.escudo-acceso {
+    height: 215px; display: flex; align-items: center; justify-content: center; }
+.escudo-acceso img { height: 100%; width: auto; max-width: 100%; object-fit: contain; }
+.linea-dorada-acceso {
+    width: 150px; height: 2px; background: #C9A227; margin: 16px auto 0 auto; }
+.cabecera-ejercicio {
+    background: #FFFFFF; border: 1px solid #E7DDD8; border-left: 6px solid #C9A227;
+    border-radius: 16px; padding: 14px 18px; margin: 4px 0 14px 0;
+    box-shadow: 0 3px 10px rgba(74, 0, 19, 0.08); }
+.cabecera-ejercicio .titulo-ej {
+    font-family: Georgia, "Times New Roman", serif; font-size: 23px;
+    font-weight: 700; color: #5C0017; line-height: 1.2; }
+.cabecera-ejercicio .sub-ej { font-size: 14px; color: #6B5D54; margin-top: 4px; }
+.semaforos-ej { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.semaforo-ej {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 13px;
+    font-weight: 700; color: #4A0013; background: #F7F3F0;
+    border: 1px solid #E7DDD8; border-radius: 999px; padding: 5px 12px; }
+.semaforo-ej .punto { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+@media (max-width: 700px) { .escudo-acceso { height: 168px; } }
 .titulo-hermandad {
     font-family: Georgia, "Times New Roman", serif; font-size: 34px;
     font-weight: 700; color: #FFFFFF; line-height: 1.18; padding-top: 8px; }
@@ -1775,12 +1808,14 @@ if not st.session_state.autenticado:
     with col2:
         st.markdown(
             "<div class='panel-acceso'>"
-            "<div class='escudo-cabecera'>"
+            "<div class='escudo-acceso'>"
             f"<img src='data:image/webp;base64,{ESCUDO_BLANCO_B64}' alt='Escudo de la hermandad'></div>"
-            "<div style='margin-top:14px'>"
-            "<div style='font-family:Georgia,serif;font-size:32px;font-weight:700;color:#FFFFFF;line-height:1.2'>"
+            "<div style='margin-top:18px'>"
+            "<div style='font-family:Georgia,serif;font-size:34px;font-weight:700;color:#FFFFFF;line-height:1.2'>"
             "Hermandad de Nuestra Señora<br>de los Desamparados</div>"
-            "<div style='font-size:16px;color:#EAD3D9;margin-top:8px'>Acceso Junta de Gobierno — Área de Mayordomía</div></div></div>",
+            "<div style='font-family:Georgia,serif;font-size:16px;color:#EAD3D9;margin-top:8px'>Parque Alcosa · Sevilla</div>"
+            "<div class='linea-dorada-acceso'></div>"
+            "<div style='font-size:16px;color:#EAD3D9;margin-top:14px'>Acceso Junta de Gobierno — Área de Mayordomía</div></div></div>",
             unsafe_allow_html=True,
         )
         cargos_mayordomia = ["Mayordomo 1º", "Mayordomo 2º"]
@@ -3140,7 +3175,21 @@ if apartado_activo == "libro":
         dibujar_tabla_traspasos(df_t_vista)
 if apartado_activo == "presupuestos":
     titulo_con_ayuda("📊 Control Presupuestario del Ejercicio en Curso",
-        "Aquí se ve cómo va el ejercicio frente a lo presupuestado y se prepara el impreso oficial de rendición de cuentas para Palacio. El cierre anual también está aquí: antes de cerrarlo, descarga la copia integral en Configuración.")
+        "Aquí se ve cómo va el ejercicio frente a lo presupuestado y se prepara el informe anual para el Cabildo General y el impreso oficial de rendición de cuentas para Palacio. El cierre anual también está aquí: antes de cerrarlo, descarga la copia integral en Configuración.")
+    _anio_pres = ahora_madrid().year
+    st.markdown(
+        "<div class='cabecera-ejercicio'>"
+        f"<div class='titulo-ej'>Presupuesto del ejercicio {_anio_pres}</div>"
+        "<div class='sub-ej'>Comparativa de lo presupuestado frente a lo ejecutado, partida a partida. "
+        "El semáforo avisa de un vistazo: verde si va bien, ámbar si se acerca al límite y burdeos si se pasa.</div>"
+        "<div class='semaforos-ej'>"
+        "<span class='semaforo-ej'><span class='punto' style='background:#1B6B3A'></span>En curso</span>"
+        "<span class='semaforo-ej'><span class='punto' style='background:#D97706'></span>Cerca del límite</span>"
+        "<span class='semaforo-ej'><span class='punto' style='background:#800020'></span>Superado</span>"
+        "<span class='semaforo-ej'><span class='punto' style='background:#9CA3AF'></span>Sin presupuesto</span>"
+        "</div></div>",
+        unsafe_allow_html=True,
+    )
     df_pres = leer_tabla_turso("SELECT partida, importe_presupuestado FROM presupuestos")
     dict_pres = dict(zip(df_pres['partida'], df_pres['importe_presupuestado']))
     col_p1, col_p2 = st.columns((1, 2.3))
@@ -3209,7 +3258,7 @@ if apartado_activo == "presupuestos":
 
                 dif_v = (ejec_v - pres_v) if tipo_comp == "Ingreso" else (pres_v - ejec_v)
                 _pct = (ejec_v / pres_v * 100) if pres_v else 0
-                _estado = "⚪ Sin presupuesto" if not pres_v else ("🔴 Superado" if (tipo_comp == "Gasto" and _pct > 100) else ("🟠 Cerca del límite" if (tipo_comp == "Gasto" and _pct >= 85) else "🟢 En curso"))
+                _estado = "⚪ Sin presupuesto" if not pres_v else ("🔴 Superado" if (tipo_comp == "Gasto" and _pct > 100) else ("🟠 Cerca del límite" if (tipo_comp == "Gasto" and _pct >= 85) else "🟢 En curso"))  # semáforo fino por partida
                 datos_comp.append({"Partida": part, "Presupuestado (€)": pres_v, "Ejecutado (€)": ejec_v, "Diferencia (€)": dif_v, "% Ejecutado": round(_pct, 1), "Estado": _estado})
             
             df_comp = pd.DataFrame(datos_comp)
@@ -3287,6 +3336,13 @@ if apartado_activo == "presupuestos":
         _ci3.metric("Diferencia ingreso", _v(_dif_ing))
         st.caption("Diferencia gasto = presupuestado − gastado (positivo: aún queda margen; negativo: gasto superado). Diferencia ingreso = ingresado − presupuestado (positivo: ya se ha superado lo previsto). Solo cuenta lo liquidado de cada asiento; lo que falta de un parcial no cuenta hasta pagarlo/cobrarlo.")
 
+        st.markdown("**👑 Informe anual para el Cabildo General de Hermanos**")
+        st.caption("Rendición de cuentas del ejercicio en PDF con fondo blanco, para imprimir en folio blanco normal: portada con el escudo en burdeos, resumen, desglose por partidas y pendientes con firmas. Solo se fabrica cuando lo preparas. El impreso oficial de Palacio va aparte, abajo, en su formato.")
+        boton_archivo_preparado(
+            "informe_anual_cabildo_pdf", "👑 Preparar INFORME ANUAL CABILDO GENERAL (PDF fondo blanco)",
+            "⬇️ IMPRIMIR INFORME ANUAL CABILDO GENERAL (PDF)",
+            lambda: generar_informe_cabildo_anual(df_global, caja_ini, banco_ini, s_caja, s_banco, anio=ahora_madrid().year),
+            f"Informe_Anual_Cabildo_General_{ahora_madrid().year}.pdf", "application/pdf")
         boton_archivo_preparado(
             "informe_cabildo_pdf", "👑 Preparar INFORME PRESUPUESTARIO GLOBAL (CABILDO GENERAL - PDF)",
             "⬇️ IMPRIMIR INFORME PRESUPUESTARIO GLOBAL (CABILDO GENERAL - PDF)",
