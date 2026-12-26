@@ -160,7 +160,7 @@ def _df_seguro(df):
     for col in salida.select_dtypes(include=["object"]).columns:
         salida[col] = salida[col].map(lambda v: _esc(v) if isinstance(v, str) else v)
     return salida
-from reportlab.lib.pagesizes import letter, landscape
+from reportlab.lib.pagesizes import letter, landscape, A4
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table as RLTable, TableStyle, Image as RLImage, PageBreak
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
@@ -506,41 +506,92 @@ def marca_agua_horizontal(canvas, doc):
         canvas.saveState(); canvas.setFillAlpha(0.08); canvas.setStrokeAlpha(0.08)
         canvas.drawImage("escudo.png", 266, 176, width=260, height=260, mask='auto'); canvas.restoreState()
 
-def generar_pdf_recibo(row):
+def generar_pdf_recibo(row, formato_profesional=True):
+    """Recibo/justificante de un asiento, dos ejemplares, con el acabado
+    profesional moderno y serio aprobado por Pablo el 26/12/2026: fondo
+    blanco para folio normal, escudo burdeos en cabecera, titulo serif
+    con rombo dorado, importe en burdeos sobre tarjeta blanca con borde
+    dorado y cantidad en letras destacada, datos en tabla limpia y
+    firmas/sello. Ingreso: justificante de recaudacion, firma del
+    Mayordomo. Gasto: orden de pago, Paguese/Recibi. Si falta parte,
+    salen lo pagado/cobrado y lo pendiente."""
     row = {k: (_esc(v) if isinstance(v, str) else v) for k, v in dict(row).items()}
-    buf = io.BytesIO(); doc = SimpleDocTemplate(buf, pagesize=letter, rightMargin=50, leftMargin=50, topMargin=35, bottomMargin=35); story = list(); styles = getSampleStyleSheet(); burdeos = colors.HexColor("#800020")
-    t_st = ParagraphStyle('T', parent=styles['Heading1'], fontSize=15, leading=18, alignment=1, textColor=burdeos); n_st = ParagraphStyle('N', parent=styles['Normal'], fontSize=10, leading=14)
-    for i, ej in enumerate(["EJEMPLAR PARA EL INTERESADO", "EJEMPLAR PARA LA HERMANDAD"]):
-        if os.path.exists("escudo.png"):
-            try: img = RLImage("escudo.png", width=95, height=95); img.hAlign = 'CENTER'; story.append(img); story.append(Spacer(1, 8))
-            except: pass
-        story.append(Paragraph("<b>HERMANDAD DE NUESTRA SEÑORA DE LOS DESAMPARADOS</b>", t_st))
-        story.append(Paragraph(f"<b>{ej}</b>", ParagraphStyle('SubE', alignment=1, fontSize=10, textColor=burdeos)))
-        if row.get('Tipo') == 'Ingreso':
-            sub = "JUSTIFICANTE OFICIAL DE RECAUDACIÓN"
-        else:
-            sub = "ORDEN DE PAGO A PROVEEDOR / ACREEDOR"
-        story.append(Paragraph(sub, ParagraphStyle('S', alignment=1, fontSize=11, textColor=colors.gray))); story.append(Spacer(1, 15))
-        importe_positivo = abs(float(row.get('Importe (€)', 0.0)))
-        prov_txt = str(row.get('Proveedor', '') or '').strip() or "No especificado"
-        fac_txt = str(row.get('Nº Factura', '') or '').strip() or "S/N"
-        t_data = [
-            [Paragraph(f"<b>Nº Asiento:</b> #{row.get('id')}", n_st), Paragraph(f"<b>Fecha:</b> {_fecha_es(row.get('Fecha'))}", n_st)], 
-            [Paragraph(f"<b>Tipo Operación:</b> {row.get('Tipo')}", n_st), Paragraph(f"<b>Cuenta Asignada:</b> {row.get('Cuenta')}", n_st)], 
-            [Paragraph(f"<b>Partida Contable:</b> {row.get('Partida')}", n_st), Paragraph(f"<b>Forma Pago:</b> {row.get('Forma Pago')}", n_st)], 
-            [Paragraph(f"<b>Proveedor / Interesado:</b> {prov_txt}", n_st), Paragraph(f"<b>Nº Factura / Ticket:</b> {fac_txt}", n_st)], 
-            [Paragraph(f"<b>Concepto / Detalle:</b> {row.get('Concepto')}", n_st), Paragraph(f"<b>IMPORTE TOTAL:</b> <font color='#800020'><b>{fmt_eur(importe_positivo)}</b></font>", n_st)],
-            [Paragraph(f"<b>Cantidad en letras:</b> {importe_en_letras(importe_positivo).capitalize()}", n_st), ""]
-        ]
+    buf = io.BytesIO()
+    doc = _doc_prof(buf, A4, "Recibo - Hermandad de Nuestra Señora de los Desamparados")
+    e = _estilos_prof('Rec'); est = e['est']; story = []
+    es_ingreso = row.get('Tipo') == 'Ingreso'
+    titulo = "Justificante de recaudación" if es_ingreso else "Orden de pago"
+    try:
+        importe_positivo = abs(float(row.get('Importe (€)', 0.0) or 0.0))
+    except Exception:
+        importe_positivo = 0.0
+    prov_txt = str(row.get('Proveedor', '') or '').strip() or "No especificado"
+    fac_txt = str(row.get('Nº Factura', '') or '').strip() or "S/N"
+    ancho = A4[0] - 96
+    for i, ej in enumerate(["EJEMPLAR PARA EL INTERESADO",
+                            "EJEMPLAR PARA LA HERMANDAD"]):
+        _cabecera_doc(story, e, titulo,
+                      f"{ej} · Asiento nº {row.get('id')} · {_fecha_es(row.get('Fecha'))}",
+                      ancho_rombo=390)
+        interior = RLTable([
+            [Paragraph("<b>IMPORTE TOTAL</b>",
+                       est('RecImpEt', fontName='Helvetica-Bold', fontSize=9,
+                           leading=11, textColor=_GRIS_PDF))],
+            [Paragraph(fmt_eur(importe_positivo),
+                       est('RecImpVal', fontName='Times-Bold', fontSize=30,
+                           leading=34, textColor=_BURDEOS))],
+            [Paragraph("Cantidad en letras: <b>"
+                       + importe_en_letras(importe_positivo).capitalize() + "</b>",
+                       est('RecImpLetras', fontName='Helvetica', fontSize=10.5,
+                           leading=14, textColor=colors.HexColor("#2B2B2B")))],
+        ], colWidths=(ancho - 36,))
+        interior.setStyle(TableStyle([
+            ('LEFTPADDING', (0,0), (-1,-1), 0), ('RIGHTPADDING', (0,0), (-1,-1), 0),
+            ('TOPPADDING', (0,0), (-1,-1), 1), ('BOTTOMPADDING', (0,0), (-1,-1), 1)]))
+        tarjeta = RLTable([[interior]], colWidths=(ancho,))
+        tarjeta.setStyle(TableStyle([
+            ('BACKGROUND', (0,0), (-1,-1), colors.white),
+            ('BOX', (0,0), (-1,-1), 1, _DORADO),
+            ('ROUNDEDCORNERS', [9, 9, 9, 9]),
+            ('LEFTPADDING', (0,0), (-1,-1), 18), ('RIGHTPADDING', (0,0), (-1,-1), 18),
+            ('TOPPADDING', (0,0), (-1,-1), 14), ('BOTTOMPADDING', (0,0), (-1,-1), 15)]))
+        story.append(tarjeta); story.append(Spacer(1, 24))
+        dato = est('RecDato', fontName='Helvetica-Bold', fontSize=9.5,
+                   leading=13, textColor=_BURDEOS)
+        detalle = est('RecDetalle', fontName='Helvetica', fontSize=9.5,
+                      leading=13, textColor=colors.HexColor("#2B2B2B"))
+        filas = [("Nº de asiento", f"#{row.get('id')}"),
+                 ("Fecha", _fecha_es(row.get('Fecha'))),
+                 ("Tipo de operación", row.get('Tipo')),
+                 ("Cuenta asignada", row.get('Cuenta')),
+                 ("Partida contable", row.get('Partida')),
+                 ("Forma de pago", row.get('Forma Pago')),
+                 ("Proveedor / interesado", prov_txt),
+                 ("Nº factura / ticket", fac_txt),
+                 ("Concepto / detalle", row.get('Concepto'))]
         if _falta_fila(row) > 0:
-            verbo_rec = "Cobrado" if row.get('Tipo') == 'Ingreso' else "Pagado"
-            t_data.append([Paragraph(f"<b>{verbo_rec}:</b> {fmt_eur(_liquidado_fila(row))}", n_st), Paragraph(f"<b>Pendiente:</b> {fmt_eur(_falta_fila(row))}", n_st)])
-        t = RLTable(t_data, colWidths=(250, 250)); t.setStyle(TableStyle([('GRID', (0,0), (-1,-1), 0.5, colors.grey), ('PADDING', (0,0), (-1,-1), 8), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('SPAN', (0,5), (1,5))])); story.append(t); story.append(Spacer(1, 35))
-        if row.get('Tipo') == 'Ingreso': story.append(Paragraph("<b>___________________________</b><br/>Firma y Sello del Mayordomo", ParagraphStyle('F', alignment=1, fontSize=10)))
+            verbo_rec = "Cobrado" if es_ingreso else "Pagado"
+            filas.append((verbo_rec, fmt_eur(_liquidado_fila(row))))
+            filas.append(("Pendiente", fmt_eur(_falta_fila(row))))
+        datos = [[Paragraph("DATO", e['cab']), Paragraph("DETALLE", e['cab'])]]
+        for etiqueta, valor in filas:
+            datos.append([Paragraph(etiqueta, dato),
+                          Paragraph("" if valor is None else str(valor), detalle)])
+        story.append(_tabla_limpia(datos, (170, ancho - 170),
+                                   repeat_header=False))
+        story.append(Spacer(1, 52))
+        if es_ingreso:
+            story.append(_firmas_prof(e, ["Firma y sello del Mayordomo"], ancho))
         else:
-            tf = RLTable([[Paragraph("<b>___________________________</b><br/>Páguese, El Mayordomo", ParagraphStyle('F1', alignment=1, fontSize=10)), Paragraph("<b>___________________________</b><br/>Recibí, El Beneficiario / Perceptor", ParagraphStyle('F2', alignment=1, fontSize=10))]], colWidths=(250, 250)); tf.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER')])); story.append(tf)
-        if i == 0: story.append(PageBreak())
-    doc.build(story, onFirstPage=marca_agua_vertical, onLaterPages=marca_agua_vertical); buf.seek(0); return buf
+            story.append(_firmas_prof(
+                e, ["Páguese, el Mayordomo",
+                    "Recibí, el beneficiario / perceptor"], ancho))
+        if i == 0:
+            story.append(PageBreak())
+    doc.build(story, onFirstPage=_marco_profesional,
+              onLaterPages=_marco_profesional, canvasmaker=_CanvasNumerado)
+    buf.seek(0); return buf
+
 def generar_pdf_resumen(df, titulo_reporte, agrupar=False, formato_profesional=True):
     """Libro Diario / extracto de cuentas en PDF horizontal, con el
     acabado profesional de los informes de cabildo y fondo blanco
