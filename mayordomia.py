@@ -33,7 +33,8 @@ if not (_funcion_al_dia(_generadores_pdf, "importe_en_letras")
         and _funcion_al_dia(_generadores_pdf, "generar_pdf_resumen",
                             "formato_profesional")
         and _funcion_al_dia(_generadores_pdf, "generar_pdf_recibo",
-                            "beneficiario_simplificado")):
+                            "beneficiario_simplificado")
+        and _funcion_al_dia(_generadores_pdf, "generar_manual_mayordomia")):
     _importlib.reload(_generadores_pdf)
     globals().update({k: v for k, v in vars(_generadores_pdf).items()
                       if not k.startswith("__")})
@@ -70,6 +71,18 @@ def generar_informe_cabildo_anual(df_global, caja_ini, banco_ini, s_caja, s_banc
                           and k not in ("generar_informe_arzobispado",
                                         "generar_informe_cabildo_anual")})
     return _f(df_global, caja_ini, banco_ini, s_caja, s_banco, anio=anio)
+def generar_manual_mayordomia():
+    """Manual breve, robusto frente a generadores_pdf en cache."""
+    _f = getattr(_generadores_pdf, "generar_manual_mayordomia", None)
+    if _f is None:
+        _importlib.reload(_generadores_pdf)
+        _f = _generadores_pdf.generar_manual_mayordomia
+        globals().update({k: v for k, v in vars(_generadores_pdf).items()
+                          if not k.startswith("__")
+                          and k not in ("generar_informe_arzobispado",
+                                        "generar_informe_cabildo_anual",
+                                        "generar_manual_mayordomia")})
+    return _f()
 import re as _re_palacio
 GRUPOS_PALACIO = {
     "Ingreso": {"AH", "BH", "CH", "DH", "EH", "FH", "GH", "HH", "IH"},
@@ -3977,6 +3990,17 @@ if apartado_activo == "presupuestos":
 if apartado_activo == "configuracion":
     titulo_con_ayuda("⚙️ Configuración y Respaldos",
         "Aquí se guardan las copias de seguridad y los datos de la hermandad. Si algo fallara, desde aquí se puede recuperar todo.")
+    # Manual breve (26/12/2026): solo se fabrica al prepararlo, sin
+    # consultas nuevas. Tambien lo puede descargar el modo solo lectura,
+    # para que la junta tenga el procedimiento a mano.
+    st.markdown("**📖 Manual de mayordomía**")
+    st.caption("Guía breve de la aplicación, en lenguaje llano: entrar, registrar, cierre de La Taskilla, informes, copia de seguridad y qué no tocar.")
+    boton_archivo_preparado(
+        "manual_mayordomia", "📖 Preparar MANUAL DE MAYORDOMÍA (PDF)",
+        "⬇️ DESCARGAR MANUAL DE MAYORDOMÍA (PDF)",
+        generar_manual_mayordomia, "Manual_Mayordomia_Desamparados.pdf",
+        "application/pdf")
+    st.markdown("---")
     col_c1, col_c2 = st.columns(2)
     with col_c1:
         st.markdown("**💰 Fondos Iniciales de Apertura**")

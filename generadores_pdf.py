@@ -2907,3 +2907,147 @@ def generar_informe_arzobispado(df_global, dict_pres, solo_tablas=False):
         return b_pdf.getvalue()
 
     return df_res3, df_det, buf_ex.getvalue(), construir_pdf_palacio(False), construir_pdf_palacio(True)
+
+
+def generar_manual_mayordomia():
+    """Manual breve de mayordomia (4 paginas), linea de documentos oficiales.
+
+    Fondo blanco verdadero para imprimir en folio normal, escudo burdeos
+    solido, titulos serif con linea y rombo dorado, marco burdeos/dorado,
+    cabecera y pie con pagina/total. Solo se fabrica cuando se prepara
+    desde Configuracion; no lee la base de datos ni hace consultas.
+    """
+    e = _estilos_prof('Man')
+    est = e['est']
+    cuerpo = est('Cuerpo', fontName='Helvetica', fontSize=10.5, leading=15,
+                 textColor=colors.HexColor("#2B2B2B"))
+    vineta = est('Vineta', parent=cuerpo, leftIndent=16, firstLineIndent=0,
+                 bulletIndent=4, spaceBefore=3)
+    nota = est('Nota', fontName='Helvetica-Oblique', fontSize=9.5, leading=13,
+               textColor=_GRIS_PDF)
+    bloque = est('Bloque', fontName='Helvetica-Bold', fontSize=10.5, leading=14,
+                 textColor=_BURDEOS)
+
+    def seccion(story, titulo, parrafos):
+        story.append(Paragraph(titulo, e['seccion']))
+        story.append(Spacer(1, 4))
+        story.append(_rombo_dorado(220))
+        story.append(Spacer(1, 8))
+        for p in parrafos:
+            if p.startswith("- "):
+                story.append(Paragraph(p[2:], vineta, bulletText="•"))
+            elif p.startswith("! "):
+                story.append(Spacer(1, 6))
+                story.append(Paragraph(p[2:], nota))
+            else:
+                story.append(Paragraph(p, cuerpo))
+                story.append(Spacer(1, 4))
+        story.append(Spacer(1, 10))
+
+    story = []
+    # --- Portada ---
+    try:
+        import base64 as _b64m
+        _esc = RLImage(io.BytesIO(_b64m.b64decode(_ESCUDO_BURDEOS_B64)),
+                       width=150, height=150)
+        _esc.hAlign = 'CENTER'
+        story.append(Spacer(1, 36))
+        story.append(_esc)
+        story.append(Spacer(1, 22))
+    except Exception:
+        story.append(Spacer(1, 60))
+    _centrado = {'alignment': 1}
+    story.append(Paragraph("Manual de mayordomía",
+                           est('Portada', fontName='Times-Bold', fontSize=30,
+                               leading=34, textColor=_BURDEOS, **_centrado)))
+    story.append(Spacer(1, 8))
+    story.append(Paragraph("Guía breve de la aplicación",
+                           est('PortadaSub', fontName='Times-Roman', fontSize=16,
+                               leading=20, textColor=_GRIS_PDF, **_centrado)))
+    story.append(Spacer(1, 14))
+    story.append(_rombo_dorado(324))
+    story.append(Spacer(1, 22))
+    for _b in ("1. Entrar y registrar", "2. Roles: quién puede qué",
+               "3. Móvil, apunte rápido y cierre de La Taskilla",
+               "4. Informes y recibos", "5. Copia de seguridad y qué no tocar"):
+        story.append(Paragraph(_b, est('BloqueC', parent=bloque, **_centrado)))
+        story.append(Spacer(1, 8))
+    story.append(Spacer(1, 18))
+    story.append(Paragraph(
+        "Para que la contabilidad de la hermandad no dependa de una sola "
+        "persona: en lenguaje llano, lo que hace cada apartado y los "
+        "cuidados que hay que tener.",
+        est('PortadaNota', parent=nota, **_centrado)))
+    story.append(PageBreak())
+
+    # --- Entrar, roles y registrar ---
+    _cabecera_doc(story, e, "Entrar y registrar",
+                  "Lo del día a día, en orden y sin complicarse.")
+    seccion(story, "Entrar en la aplicación", [
+        "- Elige tu cargo y escribe la contraseña de tu grupo. No la compartas: cada cargo entra con la suya.",
+        "- Al entrar se ve Inicio, con los cuatro apartados: Registrar Movimiento, Libro Diario y Filtros, Presupuestos y Cierre Anual, y Configuración y Respaldos.",
+        "- Los saldos salen con asteriscos hasta que se toca «Mostrar saldos», para que nadie los vea por encima del hombro.",
+        "- El botón «Refrescar» actualiza los datos sin salir y sin volver a meter la contraseña.",
+    ])
+    seccion(story, "Roles: quién puede qué", [
+        "- <b>Mayordomo 1.º y 2.º:</b> control completo: registrar, editar, informes y copias.",
+        "- <b>Hermano Mayor, Teniente, Fiscal y Secretaría:</b> solo consulta. Pueden ver saldos, filtrar el Libro Diario y descargar informes y este manual, pero no grabar ni editar nada.",
+    ])
+    seccion(story, "Registrar un movimiento", [
+        "- Fecha en formato español, día/mes/año, cuenta de caja o banco, concepto e importe.",
+        "- La partida siempre va vinculada a una partida oficial de Palacio: no hay fila de «no catalogadas».",
+        "- Se puede añadir proveedor, forma de pago, observaciones y la foto del ticket.",
+        "- Si se paga o cobra a plazos, el pago fraccionado vive en el mismo asiento, con la fecha de cada pago, y solo mueve saldo lo ya pagado o cobrado.",
+        "- La aplicación recuerda la última cuenta, forma de pago y partida usadas, para teclear menos.",
+        "! Antes de guardar, mira el aviso de confirmación: dice el número de asiento, el importe y la partida.",
+    ])
+    story.append(PageBreak())
+
+    # --- Movil, Taskilla y recibos ---
+    _cabecera_doc(story, e, "Móvil, Taskilla y recibos",
+                  "Lo que se hace con el teléfono, en la secretaría y en la barra.")
+    seccion(story, "Apunte rápido en el móvil", [
+        "- Activa la vista móvil y se mantiene aunque cambies de apartado; solo se apaga si la apagas tú.",
+        "- Registrar es el apunte rápido, con botones directos a Inicio, Libro Diario, Presupuestos y Configuración, y botón «Apunte rápido» para volver de un toque.",
+        "- Editar un asiento se hace en su propia tarjeta, ahí mismo, sin buscar paneles ni teclear números.",
+    ])
+    seccion(story, "Cierre de La Taskilla Sixtina", [
+        "- Al terminar la noche se meten cuatro cantidades: fondo de cambio al abrir, efectivo contado (incluido el fondo), tarjeta o Bizum y gastos pagados de caja.",
+        "- La aplicación calcula sola la venta real: contado menos fondo más gastos, y la venta total con la tarjeta. Antes de guardar dice si cuadra o cuánto falta.",
+        "- El fondo ni entra ni sale de la hermandad y no genera asiento: ya estaba en caja y se queda para el jueves siguiente.",
+        "- Al guardar solo se asientan la venta en efectivo, la tarjeta y los gastos, ya clasificados en su partida.",
+    ])
+    seccion(story, "Recibos", [
+        "- Cada recibo sale en medio folio, dos ejemplares en un folio blanco con línea de corte, para no gastar tinta en fondos.",
+        "- El ejemplar de quien paga o cobra va simplificado, sin datos internos; el de la hermandad va completo.",
+        "- La cantidad sale en números y en letras, en negrita burdeos sobre blanco.",
+    ])
+    story.append(PageBreak())
+
+    # --- Informes, copia y que no tocar ---
+    _cabecera_doc(story, e, "Informes, copia y cuidados",
+                  "Para el cabildo, para Palacio y para dormir tranquilo.")
+    seccion(story, "Informes", [
+        "- <b>Cabildo General:</b> informe anual en fondo blanco, con resumen, desglose por partidas, pendientes y firmas.",
+        "- <b>Presupuestario global:</b> presupuestado frente a ejecutado, con diferencia y semáforos.",
+        "- <b>Libro Diario:</b> buscador por concepto, partida o importe, filtros y extracto en PDF.",
+        "- <b>Excel editable:</b> los importes se pueden tocar y los totales recalculan solos.",
+        "- <b>Impreso oficial de Palacio:</b> en el formato de la Archidiócesis, tal cual, sin escudo de la hermandad. Ese documento no se toca.",
+        "! Los archivos solo se fabrican al tocar «Preparar»; después se descargan con fecha y hora en el nombre, para no abrir uno viejo.",
+    ])
+    seccion(story, "Copia de seguridad", [
+        "- En Configuración y Respaldos, «Preparar BACKUP INTEGRAL» crea la copia completa con los tickets. Descárgala y guárdala fuera de la aplicación.",
+        "- La tarjeta de última copia dice si estás cubierto o si toca hacer copia.",
+    ])
+    seccion(story, "Qué no tocar sin confirmación", [
+        "- Restaurar una copia, la puesta a cero, el cierre anual, los saldos iniciales y el borrado definitivo.",
+        "- Las contraseñas y los datos reales: antes de meterlos hay que cambiar las contraseñas y vaciar los datos de prueba, paso a paso y con confirmación.",
+        "! Si algo no cuadra o sale un error, no se guarda nada a la fuerza: se apunta lo que dice la pantalla y se avisa a Mayordomía.",
+    ])
+
+    buf = io.BytesIO()
+    doc = _doc_prof(buf, A4, "Manual de mayordomía · Desamparados")
+    doc.build(story, onFirstPage=_marco_profesional,
+              onLaterPages=_marco_profesional, canvasmaker=_CanvasNumerado)
+    buf.seek(0)
+    return buf
