@@ -1309,6 +1309,75 @@ def estado_vacio_movimientos():
         unsafe_allow_html=True,
     )
 
+# --- Tres toques de confianza aprobados por Pablo el 26/12/2026 (maqueta):
+# saludo con fecha y cargo, ayuda breve «?» en cada apartado y tarjeta de
+# última copia. Solo dibujan datos que la app ya tiene: sin consultas
+# nuevas, sin tocar contabilidad ni velocidad. ---
+_DIAS_ES = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+_MESES_ES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+             "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+
+def fecha_larga_es(fecha):
+    """«Sábado 26 de diciembre de 2026» desde una fecha, en español."""
+    return (f"{_DIAS_ES[fecha.weekday()]} {fecha.day} de "
+            f"{_MESES_ES[fecha.month - 1]} de {fecha.year}")
+
+def saludo_fecha_cargo(cargo):
+    """Línea fina bajo la cabecera: fecha de hoy en Madrid y cargo."""
+    _cargo = html.escape(str(cargo or "Junta").strip() or "Junta")
+    st.markdown(
+        "<div class='saludo-fecha'>"
+        f"<b>{fecha_larga_es(ahora_madrid().date())}</b>"
+        f"<span class='saludo-cargo'> · {_cargo}</span></div>",
+        unsafe_allow_html=True,
+    )
+
+def titulo_con_ayuda(titulo, ayuda):
+    """Título del apartado con su ayuda breve «?» plegada: solo se abre
+    si se toca, para quien entra por primera vez o en solo lectura."""
+    st.markdown(f"#### {titulo}")
+    with st.expander("❓ ¿Para qué sirve este apartado?", expanded=False):
+        st.markdown(
+            "<div class='ayuda-apartado'><span class='ayuda-signo'>?</span>"
+            f"<span>{html.escape(ayuda)}</span></div>",
+            unsafe_allow_html=True,
+        )
+
+def tarjeta_ultima_copia_html(fecha_guardada, hoy=None):
+    """Tarjeta de última copia de la maqueta: verde si es reciente
+    (un mes o menos) y ámbar si hace más de un mes o no consta ninguna.
+    Usa la fecha ya guardada al descargar la copia integral."""
+    _hoy = hoy or ahora_madrid().date()
+    _txt = str(fecha_guardada or "").strip()[:10]
+    try:
+        _fecha = datetime.strptime(_txt, "%Y-%m-%d").date()
+    except Exception:
+        _fecha = None
+    if _fecha is None:
+        return (
+            "<div class='tarjeta-copia copia-aviso'>"
+            "<div><div class='copia-etiqueta'>Última copia de seguridad</div>"
+            "<div class='copia-fecha'>Sin copia registrada</div>"
+            "<div class='copia-estado'>⚠ Todavía no consta ninguna copia — conviene hacer una</div></div>"
+            "<div class='copia-pastilla'>Toca hacer copia</div></div>"
+        )
+    _dias = (_hoy - _fecha).days
+    if _dias > 30:
+        return (
+            "<div class='tarjeta-copia copia-aviso'>"
+            "<div><div class='copia-etiqueta'>Última copia de seguridad</div>"
+            f"<div class='copia-fecha'>{_fecha_es(_txt)}</div>"
+            "<div class='copia-estado'>⚠ Hace más de un mes — conviene hacer una copia</div></div>"
+            "<div class='copia-pastilla'>Toca hacer copia</div></div>"
+        )
+    return (
+        "<div class='tarjeta-copia copia-ok'>"
+        "<div><div class='copia-etiqueta'>Última copia de seguridad</div>"
+        f"<div class='copia-fecha'>{_fecha_es(_txt)}</div>"
+        "<div class='copia-estado'>✓ Reciente — estás cubierto</div></div>"
+        "<div class='copia-pastilla'>Al día</div></div>"
+    )
+
 def _id_ultimo_asiento(conn):
     """Nº del asiento recién guardado, para la confirmación. Si no se puede
     leer, devuelve None y la confirmación sale sin número, sin romperse."""
@@ -1479,7 +1548,37 @@ hr { border-color: #E3D5CC; }
 .estado-vacio-titulo {
     font-family: Georgia, "Times New Roman", serif; font-size: 19px;
     font-weight: 700; color: #800020; margin-bottom: 6px; }
+/* Tres toques de confianza (26/12/2026): saludo, ayuda y última copia */
+.saludo-fecha {
+    border-bottom: 1px solid #E3D5CC; padding: 2px 2px 10px 2px;
+    margin: 0 0 14px 0; font-size: 16.5px; color: #800020; }
+.saludo-cargo { color: #6B7280; font-weight: 400; }
+.ayuda-apartado { display: flex; gap: 12px; align-items: flex-start;
+    font-size: 15.5px; color: #2B2B2B; line-height: 1.45; }
+.ayuda-signo {
+    flex: none; width: 30px; height: 30px; border-radius: 50%;
+    background: #800020; color: #FFFFFF; font-weight: 800;
+    display: flex; align-items: center; justify-content: center; }
+.tarjeta-copia {
+    background: #FFFFFF; border-radius: 16px; padding: 16px 20px;
+    margin: 8px 0 14px 0; display: flex; align-items: center;
+    justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    box-shadow: 0 3px 10px rgba(74, 0, 19, 0.08); }
+.copia-ok { border: 1px solid #A7D8B8; border-left: 7px solid #1E7A46; }
+.copia-aviso { border: 1px solid #EBCB7A; border-left: 7px solid #B45309; }
+.copia-etiqueta { font-size: 13px; font-weight: 700; letter-spacing: 1.2px;
+    color: #6B7280; text-transform: uppercase; }
+.copia-fecha { font-size: 30px; font-weight: 800; color: #2B2B2B; margin-top: 2px; }
+.copia-estado { font-size: 15.5px; font-weight: 700; margin-top: 2px; }
+.copia-ok .copia-estado { color: #1E7A46; }
+.copia-aviso .copia-estado { color: #92400E; }
+.copia-pastilla { border-radius: 999px; padding: 8px 22px;
+    font-size: 15px; font-weight: 800; white-space: nowrap; }
+.copia-ok .copia-pastilla { background: #DCF2E3; color: #1E7A46; }
+.copia-aviso .copia-pastilla { background: #FEF3C7; color: #92400E; }
 @media (max-width: 700px) {
+    .saludo-fecha { font-size: 15px; }
+    .copia-fecha { font-size: 25px; }
     .pie-largo { display: none; }
     .pie-corto { display: inline; }
     .pie-hermandad { font-size: 12.5px; }
@@ -1616,6 +1715,7 @@ def comprobar_bloqueo_una_vez(nombre_actual):
 def mostrar_panel_respaldos(df_global):
     st.markdown("---")
     st.markdown("**🛡️ Copias de Seguridad y Restauración**")
+    st.markdown(tarjeta_ultima_copia_html(_CONFIG_SISTEMA.get("ultima_copia_integral", "")), unsafe_allow_html=True)
     if es_solo_lectura:
         st.caption("La copia integral y la restauración solo están disponibles para Mayordomía.")
     else:
@@ -2143,6 +2243,7 @@ with st.container(key="cabecera_hermandad"):
             st.rerun()
         st.caption(quien_opera)
 
+saludo_fecha_cargo(quien_opera)
 mostrar_aviso_ok()
 
 # 2. DETECTOR DE MÓVIL (Fuerza la vista simplificada de forma automática)
@@ -2395,7 +2496,8 @@ apartado_activo = st.session_state["apartado_activo"]
 st.markdown("---")
 
 if apartado_activo == "registrar":
-    st.markdown("#### 📝 Registrar Movimiento")
+    titulo_con_ayuda("📝 Registrar Movimiento",
+        "Aquí se apunta cada ingreso y cada gasto de la hermandad, siempre vinculado a una partida de Palacio. Si se paga o se cobra a plazos, el resto queda pendiente en este mismo asiento, sin crear otro.")
     _fv = st.session_state.get("form_registro_version", 0)
 
     _rec = _ultimo_registro()
@@ -2705,7 +2807,8 @@ if apartado_activo == "registrar":
                 st.error(f"Error al leer el Excel del borrador: {e}")
 
 if apartado_activo == "libro":
-    st.markdown("#### 🔍 Libro Diario y Filtros")
+    titulo_con_ayuda("🔍 Libro Diario y Filtros",
+        "Aquí están todos los asientos. Se puede buscar, filtrar por fechas o partida, editar cada asiento en su propia tarjeta y preparar su recibo o justificante. Los pendientes y fraccionados se ven con su chip ámbar.")
     _df_pendientes = df_global[df_global["Falta (€)"] > 0] if not df_global.empty else df_global.iloc[0:0]
     with st.expander(f"⏳ Pendientes de pago/cobro ({len(_df_pendientes) + len(_restos_sin_apunte)}): aquí se añaden los pagos de un fraccionado", expanded=not _df_pendientes.empty or bool(_restos_sin_apunte)):
         if _df_pendientes.empty and not _restos_sin_apunte:
@@ -2813,7 +2916,8 @@ if apartado_activo == "libro":
     with st.expander(f"📋 Ver Historial de Traspasos Internos de Fondos ({len(df_t_vista)} movimientos registrados)", expanded=False):
         dibujar_tabla_traspasos(df_t_vista)
 if apartado_activo == "presupuestos":
-    st.markdown("#### 📊 Control Presupuestario del Ejercicio en Curso")
+    titulo_con_ayuda("📊 Control Presupuestario del Ejercicio en Curso",
+        "Aquí se ve cómo va el ejercicio frente a lo presupuestado y se prepara el impreso oficial de rendición de cuentas para Palacio. El cierre anual también está aquí: antes de cerrarlo, descarga la copia integral en Configuración.")
     df_pres = leer_tabla_turso("SELECT partida, importe_presupuestado FROM presupuestos")
     dict_pres = dict(zip(df_pres['partida'], df_pres['importe_presupuestado']))
     col_p1, col_p2 = st.columns((1, 2.3))
@@ -2997,7 +3101,8 @@ if apartado_activo == "presupuestos":
             st.dataframe(fmt_tabla_eur(df_d8), use_container_width=True, hide_index=True)
 
 if apartado_activo == "configuracion":
-    st.markdown("#### ⚙️ Configuración y Respaldos")
+    titulo_con_ayuda("⚙️ Configuración y Respaldos",
+        "Aquí se guardan las copias de seguridad y los datos de la hermandad. Si algo fallara, desde aquí se puede recuperar todo.")
     col_c1, col_c2 = st.columns(2)
     with col_c1:
         st.markdown("**💰 Fondos Iniciales de Apertura**")
