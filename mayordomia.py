@@ -1766,10 +1766,45 @@ def mensaje_asiento_guardado(id_asiento, importe, concepto, cuenta, forma_pago, 
         _mensaje += f" · ⏳ pendiente {fmt_eur(pendiente)} en este mismo asiento"
     return _mensaje
 
-if os.path.exists("escudo.png"):
-    with open("escudo.png", "rb") as _f:
-        _ico_b64 = base64.b64encode(_f.read()).decode()
-    st.markdown(f'<link rel="apple-touch-icon" href="data:image/png;base64,{_ico_b64}"><link rel="icon" sizes="192x192" href="data:image/png;base64,{_ico_b64}">', unsafe_allow_html=True)
+# Icono en pantalla de inicio (Android): el <link> inyectado con
+# st.markdown cae en el cuerpo de la pagina, no en el <head>, y Chrome
+# lo ignora al crear el acceso directo (salia el icono de Streamlit).
+# Se inyecta con un componente que escribe en el <head> del padre:
+# manifiesto propio (static/manifest.json, servido con
+# enableStaticServing) con el escudo burdeos, icono y color burdeos.
+# Streamlit Cloud puede imponer su propio manifiesto; si lo hace, el
+# acceso saldra con su icono y habra que usar un acceso personalizado.
+# Solo aspecto: no toca contabilidad ni datos.
+try:
+    import streamlit.components.v1 as _components
+    _components.html(
+        """
+        <script>
+        (function () {
+          try {
+            var doc = window.parent.document;
+            doc.title = "Mayordom\\u00eda \\u00b7 Desamparados";
+            doc.querySelectorAll('link[rel="manifest"]').forEach(function (l) { l.remove(); });
+            var man = doc.createElement("link");
+            man.rel = "manifest";
+            man.href = "/app/static/manifest.json";
+            doc.head.appendChild(man);
+            [["icon", "/app/static/icon.svg"], ["apple-touch-icon", "/app/static/icon.svg"]].forEach(function (par) {
+              var l = doc.createElement("link");
+              l.rel = par[0]; l.href = par[1];
+              doc.head.appendChild(l);
+            });
+            var meta = doc.querySelector('meta[name="theme-color"]');
+            if (!meta) { meta = doc.createElement("meta"); meta.name = "theme-color"; doc.head.appendChild(meta); }
+            meta.content = "#800020";
+          } catch (e) { /* sin acceso al padre: se queda el icono de Streamlit */ }
+        })();
+        </script>
+        """,
+        height=0,
+    )
+except Exception:
+    pass
 st.markdown("""
 <style>
 /* Aspecto profesional aprobado por Pablo el 25/12/2026 (maqueta):

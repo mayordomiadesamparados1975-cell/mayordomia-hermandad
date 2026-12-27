@@ -1,0 +1,26 @@
+{
+  "name": "Mayordomía · Desamparados",
+  "short_name": "Mayordomía",
+  "description": "Mayordomía de la Hermandad de Nuestra Señora de los Desamparados de Parque Alcosa",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#800020",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "/app/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "https://raw.githubusercontent.com/mayordomiadesamparados1975-cell/mayordomia-hermandad/main/escudo.png",
+      "sizes": "1080x1080",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
