@@ -3220,8 +3220,17 @@ if es_solo_lectura:
 # 4. Si es ordenador de escritorio, muestra las tarjetas normales y el identificador
 _en_inicio = st.session_state.get("apartado_activo") == "inicio"
 if _en_inicio:
-    titulo_inicio()
-mostrar_saldos = st.toggle("👁️ Mostrar saldos", value=False, key="mostrar_saldos")
+    # Solo en ordenador: el interruptor va a la derecha del titulo, en
+    # la misma linea, sin la fila suelta entre la linea dorada y las
+    # tarjetas. En la vista movil queda como estaba (arriba, en su
+    # fila) y en el resto de apartados tampoco cambia de sitio.
+    _col_titulo_inicio, _col_mostrar_saldos = st.columns([3, 1], vertical_alignment="center")
+    with _col_titulo_inicio:
+        titulo_inicio()
+    with _col_mostrar_saldos:
+        mostrar_saldos = st.toggle("👁️ Mostrar saldos", value=False, key="mostrar_saldos")
+else:
+    mostrar_saldos = st.toggle("👁️ Mostrar saldos", value=False, key="mostrar_saldos")
 _oculto = "**** €"
 st.markdown(_tarjetas_saldos_html(s_caja, s_banco, _pend_cobro, _pend_pago, mostrar=mostrar_saldos, pendientes_ambar=_en_inicio, n_pendientes=_n_pendientes), unsafe_allow_html=True)
 if mostrar_aviso_ok():
