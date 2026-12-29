@@ -3089,6 +3089,8 @@ if modo_movil and st.session_state.get("apartado_activo") == "registrar":
     st.markdown("#### ⚡ Apunte Rápido desde Móvil")
     _rec_m = _ultimo_registro()
     m_tipo = st.radio("Operación:", ["Gasto", "Ingreso"], horizontal=True, key="m_tipo")
+    m_fecha_mov = st.date_input("Fecha del movimiento:", value=ahora_madrid().date(), format="DD/MM/YYYY", key="m_fecha_mov", help="El día en que el dinero entró o salió de verdad. Si el banco lo cargó el 5 y lo apuntas el 10, pon el 5.")
+    st.caption("📅 Pon el día en que el dinero entró o salió de verdad, aunque lo apuntes hoy. Ejemplo: cargo del banco del 5, apuntado el 10 → fecha 05/01.")
     _m_cuentas = ["Caja", "Banco"]
     m_cuenta = st.radio("Cuenta:", _m_cuentas, index=_indice_recordado(_m_cuentas, _rec_m.get("cuenta")), horizontal=True, key="m_cuenta")
     _m_partidas = obtener_partidas_una_vez(m_tipo)
@@ -3143,7 +3145,8 @@ if modo_movil and st.session_state.get("apartado_activo") == "registrar":
                     n_arc = nombre_archivo_seguro(m_foto.name)
                     guardar_archivo_nube(n_arc, m_foto.getbuffer())
                 conn = conectar_bd(); cur = conn.cursor()
-                _fecha_m = ahora_madrid().strftime("%Y-%m-%d %H:%M")
+                _ahora_m = ahora_madrid()
+                _fecha_m = f"{m_fecha_mov.isoformat()} {_ahora_m.strftime('%H:%M') if m_fecha_mov == _ahora_m.date() else '12:00'}"
                 _obs_base_m = (m_observaciones.strip() + " " if m_observaciones.strip() else "") + (nota_cantidad(m_cantidad, m_precio) + " " if m_es_detalle else "")
                 if m_es_parcial:
                     _total_m, _liq_m, _pen_m = _m_desglose
@@ -3159,7 +3162,7 @@ if modo_movil and st.session_state.get("apartado_activo") == "registrar":
                     registrar_auditoria(quien_opera, "NUEVO ASIENTO MÓVIL", f"{m_tipo} de {float(m_importe):.2f} € en {m_cuenta} ({m_partida} - {m_concepto.strip()[:40]})")
                 conn.commit(); conn.sync()
                 _recordar_registro(m_tipo, m_cuenta, m_pago, m_partida)
-                for _k in ("m_prov", "m_fac", "m_con", "m_obs", "m_imp", "m_liquidado", "m_parcial", "m_detalle", "m_cantidad", "m_precio", "m_foto"):
+                for _k in ("m_fecha_mov", "m_prov", "m_fac", "m_con", "m_obs", "m_imp", "m_liquidado", "m_parcial", "m_detalle", "m_cantidad", "m_precio", "m_foto"):
                     st.session_state.pop(_k, None)
                 datos_actualizados()
                 aviso_ok(mensaje_asiento_guardado(_id_ultimo_asiento(conn), m_importe, m_concepto, m_cuenta, m_pago, _fecha_es(_fecha_m[:10]), pendiente=(_pen_m if m_es_parcial else 0))); st.rerun()
@@ -3367,6 +3370,8 @@ if apartado_activo == "registrar":
     c_r1, c_r2 = st.columns(2)
     with c_r1:
         tipo = st.radio("Tipo de Apunte:", ["Ingreso", "Gasto"], horizontal=True, key=f"reg_tipo_{_fv}")
+        fecha_movimiento = st.date_input("Fecha del movimiento:", value=ahora_madrid().date(), format="DD/MM/YYYY", key=f"reg_fecha_mov_{_fv}", help="El día en que el dinero entró o salió de verdad. Si el banco lo cargó el 5 y lo apuntas el 10, pon el 5.")
+        st.caption("📅 Pon el día en que el dinero entró o salió de verdad, aunque lo apuntes hoy. Ejemplo: cargo del banco del 5, apuntado el 10 → fecha 05/01.")
         _cuentas = ["Caja", "Banco"]
         cuenta = st.radio("Destino / Origen del dinero:", _cuentas, index=_indice_recordado(_cuentas, _rec.get("cuenta")), horizontal=True, key=f"reg_cuenta_{_fv}")
         _formas = ["Efectivo", "Tarjeta / TPV Físico"] if cuenta == "Caja" else ["Tarjeta / TPV", "Transferencia Bancaria", "Domiciliación Bancaria", "Cargo / Comisión Bancaria"]
@@ -3452,7 +3457,8 @@ if apartado_activo == "registrar":
                     n_arc = nombre_archivo_seguro(up_file.name)
                     guardar_archivo_nube(n_arc, up_file.getbuffer())
                 conn = conectar_bd(); cursor = conn.cursor()
-                _fecha_reg = ahora_madrid().strftime("%Y-%m-%d %H:%M")
+                _ahora_reg = ahora_madrid()
+                _fecha_reg = f"{fecha_movimiento.isoformat()} {_ahora_reg.strftime('%H:%M') if fecha_movimiento == _ahora_reg.date() else '12:00'}"
                 _obs_base = (observaciones.strip() + " " if observaciones.strip() else "") + (nota_cantidad(cantidad_det, precio_det) + " " if es_detalle else "")
                 if es_parcial:
                     _total, _liquidado, _pendiente_resto = _desglose
