@@ -1807,11 +1807,13 @@ except Exception:
     pass
 st.markdown("""
 <style>
-/* Aspecto profesional aprobado por Pablo el 25/12/2026 (maqueta):
-   fondo crema, cabecera burdeos oscuro con línea dorada, escudo
-   escudo en blanco sin medallón, tarjetas blancas y bordes suaves.
+/* Aspecto profesional aprobado por Pablo el 25/12/2026 (maqueta) y
+   fondo blanco aprobado el 29/12/2026: fondo blanco verdadero,
+   cabecera burdeos oscuro con línea dorada, escudo en blanco sin
+   medallón, marca de agua suave centrada y tarjetas blancas con
+   borde fino dorado/burdeos y sombra para no perderse sobre blanco.
    Solo aspecto: no cambia datos, apartados ni velocidad. */
-.stApp, [data-testid="stAppViewContainer"] { background-color: #FAF5EF; }
+.stApp, [data-testid="stAppViewContainer"] { background-color: #FFFFFF; }
 header[data-testid="stHeader"] { background: transparent; }
 .block-container { padding-top: 1.2rem; padding-bottom: 3rem; max-width: 1400px; }
 body, .stApp, p, label, input, select, textarea, button {
@@ -1831,7 +1833,7 @@ h1, h2, h3, h4 { color: #4A0013 !important; font-family: Georgia, "Times New Rom
 /* Botones de apartado: grandes, activo en burdeos */
 div[class*="st-key-apartado_btn_"] button {
     background: #FFFFFF !important; color: #2B2B2B !important;
-    border: 1px solid #E3D5CC !important; border-radius: 14px;
+    border: 1px solid #D8C49A !important; border-radius: 14px;
     min-height: 62px; font-size: 16px; font-weight: 700;
     box-shadow: 0 3px 8px rgba(74, 0, 19, 0.10); }
 div[class*="st-key-apartado_btn_"] button:hover { background: #F7E8EC !important; color: #800020 !important; }
@@ -1912,7 +1914,7 @@ div[class*="st-key-cabecera_hermandad"] {
 .linea-dorada-acceso {
     width: 150px; height: 2px; background: #C9A227; margin: 16px auto 0 auto; }
 .cabecera-ejercicio {
-    background: #FFFFFF; border: 1px solid #E7DDD8; border-left: 6px solid #C9A227;
+    background: #FFFFFF; border: 1px solid #D8C49A; border-left: 6px solid #C9A227;
     border-radius: 16px; padding: 14px 18px; margin: 4px 0 14px 0;
     box-shadow: 0 3px 10px rgba(74, 0, 19, 0.08); }
 .cabecera-ejercicio .titulo-ej {
@@ -1942,8 +1944,8 @@ div[class*="st-key-cabecera_hermandad"] [data-testid="stCaptionContainer"] p { c
 /* Tarjetas de saldos */
 .tarjetas-saldos { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin: 6px 0 8px 0; }
 .tarjeta-saldo {
-    background: #FFFFFF; border: 1px solid #E7DDD8; border-left: 6px solid #800020;
-    border-radius: 16px; padding: 16px 20px; box-shadow: 0 3px 10px rgba(74, 0, 19, 0.08); }
+    background: #FFFFFF; border: 1px solid #D8C49A; border-left: 6px solid #800020;
+    border-radius: 16px; padding: 16px 20px; box-shadow: 0 4px 14px rgba(74, 0, 19, 0.12); }
 .tarjeta-saldo .etiqueta { font-size: 13px; font-weight: 700; letter-spacing: 1.2px; color: #6B7280; text-transform: uppercase; }
 .tarjeta-saldo .cantidad { font-size: 32px; font-weight: 800; color: #4A0013; margin-top: 4px; }
 .tarjeta-total { border-left-color: #C9A227; }
@@ -1960,19 +1962,19 @@ div[class*="st-key-cabecera_hermandad"] [data-testid="stCaptionContainer"] p { c
 }
 /* Tarjetas de asiento y desplegables limpios */
 div[data-testid="stVerticalBlockBorderWrapper"] {
-    background: #FFFFFF; border: 1px solid #E7DDD8 !important;
-    border-radius: 16px; box-shadow: 0 3px 10px rgba(74, 0, 19, 0.07);
+    background: #FFFFFF; border: 1px solid #D8C49A !important;
+    border-radius: 16px; box-shadow: 0 4px 14px rgba(74, 0, 19, 0.11);
     padding: 6px 10px; margin-bottom: 12px; }
 div[data-testid="stExpander"] {
-    background: #FFFFFF; border: 1px solid #E7DDD8; border-radius: 14px;
-    box-shadow: 0 2px 8px rgba(74, 0, 19, 0.06); }
+    background: #FFFFFF; border: 1px solid #D8C49A; border-radius: 14px;
+    box-shadow: 0 3px 10px rgba(74, 0, 19, 0.09); }
 div[data-testid="stExpander"] summary { font-weight: 700; color: #4A0013; }
 /* Campos de formulario */
 div[data-baseweb="input"], div[data-baseweb="select"] > div, div[data-baseweb="textarea"] {
     background: #FFFFFF; border-radius: 12px; border-color: #E3D5CC; }
 div[data-testid="stMetric"] {
-    background: #FFFFFF; border: 1px solid #E7DDD8; border-left: 6px solid #800020;
-    border-radius: 16px; padding: 14px 18px; box-shadow: 0 3px 10px rgba(74, 0, 19, 0.08); }
+    background: #FFFFFF; border: 1px solid #D8C49A; border-left: 6px solid #800020;
+    border-radius: 16px; padding: 14px 18px; box-shadow: 0 4px 14px rgba(74, 0, 19, 0.12); }
 div[data-testid="stMetricValue"] { font-size: 28px; font-weight: 800; color: #4A0013; }
 div[data-testid="stMetricLabel"] { font-size: 13px; font-weight: 700; letter-spacing: 1px; color: #6B7280; text-transform: uppercase; }
 .stRadio > label, .stCheckbox > label, .stToggle > label { font-weight: 700; color: #4A0013; }
@@ -2065,7 +2067,7 @@ hr { border-color: #E3D5CC; }
     box-shadow: 0 3px 10px rgba(146, 64, 14, 0.14); }
 div[class*="st-key-inicio_card_"] button {
     background: #FFFFFF !important; color: #2B2B2B !important;
-    border: 1px solid #E7DDD8 !important; border-radius: 16px;
+    border: 1px solid #D8C49A !important; border-radius: 16px;
     min-height: 112px; text-align: left;
     box-shadow: 0 6px 16px rgba(74, 0, 19, 0.13); }
 div[class*="st-key-inicio_card_"] button:hover {
@@ -2101,7 +2103,7 @@ div[class*="st-key-apartado_btn_"][class*="_activo"] button {
    se comporta raro: commit 12f4446. */
 /* Secciones desplegables: historial, ZIP, filtros, ayuda, etc. */
 div[data-testid="stExpander"] {
-    border: 1px solid #E3D5CC; border-left: 5px solid #C9A227;
+    border: 1px solid #D8C49A; border-left: 5px solid #C9A227;
     border-radius: 14px; background: #FFFFFF; overflow: hidden; }
 div[data-testid="stExpander"] details > summary {
     padding: 14px 16px; min-height: 52px; cursor: pointer;
@@ -2274,7 +2276,7 @@ div[class*="st-key-dl_p_"] button:hover {
     border-color: #E58B81 !important; }
 /* Mensajes: tarjeta blanca con franja lateral y texto claro */
 div[data-testid="stAlert"] {
-    background: #FFFFFF !important; border: 1px solid #E7DDD8;
+    background: #FFFFFF !important; border: 1px solid #D8C49A;
     border-left: 7px solid #800020; border-radius: 14px;
     box-shadow: 0 3px 10px rgba(74, 0, 19, 0.10);
     padding: 14px 18px; color: #2B2B2B; }
@@ -2307,7 +2309,7 @@ div[data-testid="stToast"] {
 # 26/12/2026). Pablo no la veía en el móvil: estaba al 5,5 % de opacidad,
 # recortada abajo a la derecha y tapada por las tarjetas blancas. Ahora
 # va centrada, más presente (8 %; 9 % en móvil, un pelín más suave a
-# petición de Pablo) y sobre el fondo como en el papel, sin tapar la
+# petición de Pablo) y sobre el fondo blanco como en el papel, sin tapar la
 # lectura (pointer-events none). Imagen ligera ya incrustada, sin consultas.
 st.markdown(
     "<style>.stApp::before { content: ''; position: fixed; "
