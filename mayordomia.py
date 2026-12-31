@@ -1807,11 +1807,12 @@ except Exception:
     pass
 st.markdown("""
 <style>
-/* Aspecto profesional aprobado por Pablo el 25/12/2026 (maqueta) y
-   fondo blanco aprobado el 29/12/2026: fondo blanco verdadero,
-   cabecera burdeos oscuro con línea dorada, escudo en blanco sin
-   medallón, marca de agua suave centrada y tarjetas blancas con
-   borde fino dorado/burdeos y sombra para no perderse sobre blanco.
+/* Aspecto profesional aprobado por Pablo el 25/12/2026 (maqueta),
+   fondo blanco aprobado el 29/12/2026 y sin escudo de fondo aprobado
+   el 31/12/2026: fondo blanco verdadero y limpio, sin marca de agua,
+   cabecera burdeos oscuro con línea dorada y escudo en blanco sin
+   medallón, y tarjetas blancas con borde fino dorado/burdeos y sombra
+   para no perderse sobre blanco.
    Solo aspecto: no cambia datos, apartados ni velocidad. */
 .stApp, [data-testid="stAppViewContainer"] { background-color: #FFFFFF; }
 header[data-testid="stHeader"] { background: transparent; }
@@ -2305,24 +2306,10 @@ div[data-testid="stToast"] {
 }
 </style>
 """, unsafe_allow_html=True)
-# Marca de agua del escudo burdeos, como el papel oficial (giro serio,
-# 26/12/2026). Pablo no la veía en el móvil: estaba al 5,5 % de opacidad,
-# recortada abajo a la derecha y tapada por las tarjetas blancas. Ahora
-# va centrada, más presente (8 %; 9 % en móvil, un pelín más suave a
-# petición de Pablo) y sobre el fondo blanco como en el papel, sin tapar la
-# lectura (pointer-events none). Imagen ligera ya incrustada, sin consultas.
-st.markdown(
-    "<style>.stApp::before { content: ''; position: fixed; "
-    "left: 50%; top: 56%; transform: translate(-50%, -50%); "
-    "width: min(78vw, 540px); height: min(78vw, 540px); "
-    f"background-image: url(data:image/webp;base64,{ESCUDO_BURDEOS_B64}); "
-    "background-repeat: no-repeat; background-size: contain; "
-    "background-position: center; "
-    "opacity: 0.08; pointer-events: none; z-index: 1; } "
-    "@media (max-width: 700px) { .stApp::before { "
-    "width: 92vw; height: 92vw; top: 58%; opacity: 0.09; } }</style>",
-    unsafe_allow_html=True,
-)
+# Sin escudo de fondo ni marca de agua (Pablo, 31/12/2026): el escudo
+# causaba ruido a la vista detrás de tarjetas y cifras. El fondo queda
+# blanco limpio y el escudo se mantiene solo en la cabecera burdeos,
+# el acceso, el pie y el estado vacío. Solo aspecto.
 
 def _tarjetas_saldos_html(s_caja, s_banco, pend_cobro, pend_pago, mostrar=True, pendientes_ambar=False, n_pendientes=0):
     """Tarjetas de saldos de la maqueta profesional: caja y banco en
